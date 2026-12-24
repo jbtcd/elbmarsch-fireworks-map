@@ -9,6 +9,7 @@ import type {
 export const ZONE_CATEGORY_IDS = [
   "thatch",
   "fuel_biogas",
+  "chemical_industrial",
   "sensitive_facilities",
   "church",
   "agriculture",

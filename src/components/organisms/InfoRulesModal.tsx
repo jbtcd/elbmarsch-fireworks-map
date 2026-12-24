@@ -115,6 +115,9 @@ export function InfoRulesModal({
             <p className="mt-1 text-xs leading-relaxed text-amber-900">
               {GERMAN_UI_COPY.modalDisclaimerText}
             </p>
+            <p className="mt-2 text-xs leading-relaxed text-amber-900">
+              {GERMAN_UI_COPY.modalPrecautionaryNote}
+            </p>
           </div>
 
           <div className="flex items-center gap-2.5 rounded-xl bg-slate-100/90 px-3.5 py-2.5 text-xs text-slate-600">

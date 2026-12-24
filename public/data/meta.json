@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-24T12:37:43.783Z",
+  "updatedAt": "2026-12-24T12:55:33.850Z",
   "sourceAttribution": "© OpenStreetMap contributors (ODbL)",
   "municipalityName": "Samtgemeinde Elbmarsch",
   "categories": {
@@ -13,6 +13,12 @@
       "featureCount": 11,
       "rawOsmCount": 17,
       "manualCount": 0,
+      "bufferMeters": 200
+    },
+    "chemical_industrial": {
+      "featureCount": 1,
+      "rawOsmCount": 0,
+      "manualCount": 1,
       "bufferMeters": 200
     },
     "sensitive_facilities": {

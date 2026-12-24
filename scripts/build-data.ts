@@ -283,18 +283,12 @@ interface ManualFeaturesByCategory {
 }
 
 async function loadManualZones(): Promise<ManualFeaturesByCategory> {
-  const initial: Record<
-    ZoneCategoryId,
-    Feature<Geometry, GeoJsonProperties>[]
-  > = {
-    thatch: [],
-    fuel_biogas: [],
-    sensitive_facilities: [],
-    church: [],
-    agriculture: [],
-    green_roof: [],
-    nature_reserve: [],
-  };
+  const initial = Object.fromEntries(
+    ZONE_CATEGORIES.map((category) => [
+      category.id,
+      [] as Feature<Geometry, GeoJsonProperties>[],
+    ]),
+  ) as Record<ZoneCategoryId, Feature<Geometry, GeoJsonProperties>[]>;
 
   try {
     const raw = await readFile(MANUAL_ZONES_PATH, "utf8");

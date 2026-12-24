@@ -33,6 +33,23 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
     defaultVisible: true,
   },
   {
+    id: "chemical_industrial",
+    label: "Chemie- & gefahrstoffsensible Industrieanlagen",
+    bufferMeters: 200,
+    color: "#7c3aed",
+    fillOpacity: 0.35,
+    reason:
+      "Vorsorglicher Sicherheitsabstand rund um besonders brand- und gefahrstoffsensible Produktions- und Lageranlagen (Risiko durch Funkenflug, Rohrleitungen und Außenlager).",
+    legalBasis:
+      "§ 23 Abs. 1 1. SprengV (Richtwert / vorsorglicher Sicherheitsabstand)",
+    osmQueries: [
+      '["industrial"="chemical"]',
+      '["man_made"="works"]["product"~"chemical",i]',
+      '["man_made"="works"]["industrial"="chemical"]',
+    ],
+    defaultVisible: true,
+  },
+  {
     id: "sensitive_facilities",
     label: "Krankenhäuser, Kinder- & Altersheime",
     bufferMeters: 100,
@@ -50,7 +67,7 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
     id: "church",
     label: "Kirchen",
     bufferMeters: 100,
-    color: "#7c3aed",
+    color: "#2563eb",
     fillOpacity: 0.3,
     reason:
       "Schutz historischer, brandempfindlicher Bausubstanz sowie Wahrung der Ruhe.",
@@ -157,6 +174,8 @@ export const GERMAN_UI_COPY = {
   modalDisclaimerHeading: "Wichtiger Hinweis zur Vollständigkeit",
   modalDisclaimerText:
     "Unverbindliche Orientierungskarte auf Basis von OpenStreetMap – kein Anspruch auf Vollständigkeit, insbesondere bei privaten Reetdächern, Fachwerkhäusern oder Gastanks.",
+  modalPrecautionaryNote:
+    "Als „Richtwert / vorsorglicher Sicherheitsabstand“ ausgewiesene Bereiche (etwa rund um Chemie- und gefahrstoffsensible Industrieanlagen) stellen vorsorgliche Orientierungsabstände nach § 23 Abs. 1 1. SprengV dar und keine behördlich vermessenen Sonderverbotszonen.",
   modalCloseButton: "Verstanden",
   generalRules: [
     {

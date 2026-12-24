@@ -34,6 +34,7 @@ body:
       options:
         - "Reetdach- oder Fachwerkhaus (200 m)"
         - "Tankstelle, Gas-/Öltank oder Biogasanlage (200 m)"
+        - "Chemie- & gefahrstoffsensible Industrieanlage (200 m)"
         - "Krankenhaus, Kinder- oder Altersheim (100 m)"
         - "Kirche (100 m)"
         - "Stall, Scheune oder landwirtschaftlicher Betrieb (100 m)"

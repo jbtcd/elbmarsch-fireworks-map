@@ -64,9 +64,17 @@ Edit [`src/config/map.config.ts`](./src/config/map.config.ts) or set `NEXT_PUBLI
 
 ## Adding Manual Zones (`data/manual-zones.geojson`)
 
-Unmapped private objects (such as newly thatched roofs, half-timbered houses, or private liquid-gas storage tanks) can be maintained manually in [`data/manual-zones.geojson`](./data/manual-zones.geojson).
+Unmapped private objects (such as newly thatched roofs, half-timbered houses, or private liquid-gas storage tanks) as well as verified industrial plant perimeters can be maintained manually in [`data/manual-zones.geojson`](./data/manual-zones.geojson).
 
-Add standard GeoJSON `Point`, `LineString`, `Polygon`, or `MultiPolygon` features (WGS84 / `EPSG:4326`) with a valid `categoryId` property (`thatch`, `fuel_biogas`, `sensitive_facilities`, `church`, `agriculture`, `green_roof`, or `nature_reserve`):
+### Chemical & Hazard-Sensitive Industrial Facilities (`chemical_industrial`)
+
+The `chemical_industrial` category applies a precautionary 200 m safety buffer around chemical and hazard-sensitive production or storage sites. Its Overpass selectors intentionally use targeted chemical tags (`["industrial"="chemical"]`, `["man_made"="works"]["product"~"chemical",i]`, `["man_made"="works"]["industrial"="chemical"]`) rather than broad `["landuse"="industrial"]` or generic `["man_made"="works"]` queries, which would falsely flag ordinary commercial estates, retail garden centers, logistics warehouses, or craft workshops.
+
+When a chemical plant's outer perimeter is mapped in OpenStreetMap without a specific `industrial=chemical` or `product=chemical` tag (for example, the Bruno Bock plant perimeter in Marschacht, OSM `way/23329897`), its verified outer boundary `Polygon` is stored in `data/manual-zones.geojson` with `"categoryId": "chemical_industrial"` so the 200 m buffer is computed accurately from the full site boundary rather than a single point. To refine or add an industrial site perimeter (e.g., via [geojson.io](https://geojson.io/)), export a WGS84 `Polygon` tracing the outer property boundary and add it to `data/manual-zones.geojson`.
+
+### GeoJSON Format
+
+Add standard GeoJSON `Point`, `LineString`, `Polygon`, or `MultiPolygon` features (WGS84 / `EPSG:4326`) with a valid `categoryId` property (`thatch`, `fuel_biogas`, `chemical_industrial`, `sensitive_facilities`, `church`, `agriculture`, `green_roof`, or `nature_reserve`):
 
 ```json
 {

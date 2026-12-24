@@ -1,4 +1,27 @@
 {
   "type": "FeatureCollection",
-  "features": []
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "categoryId": "chemical_industrial",
+        "note": "Verified plant perimeter (Bruno Bock, Marschacht)"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [10.3630117, 53.4104857],
+            [10.361742, 53.4091967],
+            [10.3623548, 53.4090986],
+            [10.3630747, 53.4088464],
+            [10.3639072, 53.4084831],
+            [10.3645767, 53.4080789],
+            [10.3659586, 53.4095319],
+            [10.3630117, 53.4104857]
+          ]
+        ]
+      }
+    }
+  ]
 }
