@@ -3,7 +3,7 @@ name: Refresh OpenStreetMap Geodata
 on:
   schedule:
     # Run monthly on the 1st at 04:15 UTC
-    - cron: "15 4 1 * *"
+    - cron: "0 * * * *"
   workflow_dispatch:
     inputs:
       delivery_mode:
