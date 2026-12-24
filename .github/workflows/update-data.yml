@@ -19,13 +19,51 @@ permissions:
   contents: write
   pull-requests: write
 
+concurrency:
+  group: "update-geodata"
+  cancel-in-progress: false
+
 jobs:
   refresh-geodata:
     name: Rebuild GeoJSON Ban Zones from Overpass API
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::${AUTH_HEADER}"
+
+          TARGET_REF="${GITHUB_REF:-refs/heads/main}"
+          TARGET_BRANCH="${GITHUB_REF_NAME:-main}"
+          REMOTE_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+
+          if [ -d .git ]; then
+            CURRENT_FORMAT="$(git rev-parse --show-object-format 2>/dev/null || true)"
+            if [ "${CURRENT_FORMAT}" != "sha256" ]; then
+              rm -rf .git
+            fi
+          fi
+
+          if [ ! -d .git ]; then
+            git init --object-format=sha256
+          fi
+
+          if git remote get-url origin >/dev/null 2>&1; then
+            git remote set-url origin "${REMOTE_URL}"
+          else
+            git remote add origin "${REMOTE_URL}"
+          fi
+
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            fetch --no-tags --depth=1 origin "${TARGET_REF}"
+          git checkout -B "${TARGET_BRANCH}" FETCH_HEAD
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -38,32 +76,74 @@ jobs:
       - name: Fetch and preprocess geodata
         run: bun run build:data
 
-      - name: Check for geodata changes
-        id: diff_check
+      - name: Commit and deliver updated geodata
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          DELIVERY_MODE: ${{ inputs.delivery_mode || 'pr' }}
         run: |
-          if [ -n "$(git status --porcelain public/data)" ]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+
+          if [ -z "$(git status --porcelain public/data)" ]; then
+            echo "No changes detected in public/data/; exiting cleanly."
+            exit 0
           fi
 
-      - name: Open Pull Request with updated geodata
-        if: steps.diff_check.outputs.changed == 'true' && (github.event.inputs.delivery_mode == '' || github.event.inputs.delivery_mode == 'pr')
-        uses: peter-evans/create-pull-request@v7
-        with:
-          add-paths: public/data
-          branch: chore/update-osm-geodata
-          delete-branch: true
-          commit-message: "chore(data): refresh OpenStreetMap ban zones"
-          title: "chore(data): refresh OpenStreetMap ban zones"
-          body: |
-            Automated refresh of preprocessed GeoJSON ban zones (`public/data/`) for **Samtgemeinde Elbmarsch** from the OpenStreetMap Overpass API.
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::${AUTH_HEADER}"
 
-      - name: Commit updated geodata directly to main
-        if: steps.diff_check.outputs.changed == 'true' && github.event.inputs.delivery_mode == 'direct'
-        run: |
+          TARGET_REF="${GITHUB_REF:-refs/heads/main}"
+          TARGET_BRANCH="${GITHUB_REF_NAME:-main}"
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add public/data
-          git commit -m "chore(data): refresh OpenStreetMap ban zones"
-          git push
+          git commit --no-gpg-sign -m "chore(data): refresh OpenStreetMap ban zones"
+
+          if [ "${DELIVERY_MODE}" = "direct" ]; then
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+              push origin "HEAD:${TARGET_REF}"
+            echo "Pushed updated geodata directly to ${TARGET_REF}."
+            exit 0
+          fi
+
+          PR_BRANCH="data/osm-update"
+          REMOTE_SHA="$(git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            ls-remote --heads origin "refs/heads/${PR_BRANCH}" | awk 'NR==1 {print $1}')"
+
+          if [ -n "${REMOTE_SHA}" ]; then
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+              push --force-with-lease="refs/heads/${PR_BRANCH}:${REMOTE_SHA}" \
+              origin "HEAD:refs/heads/${PR_BRANCH}"
+          else
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+              push origin "HEAD:refs/heads/${PR_BRANCH}"
+          fi
+
+          PR_TITLE="chore(data): refresh OpenStreetMap ban zones"
+          PR_BODY="Automated refresh of preprocessed GeoJSON ban zones (\`public/data/\`) for **Samtgemeinde Elbmarsch** from the OpenStreetMap Overpass API."
+
+          EXISTING_PR="$(gh pr list \
+            --repo "${GITHUB_REPOSITORY}" \
+            --head "${PR_BRANCH}" \
+            --base "${TARGET_BRANCH}" \
+            --state open \
+            --json number \
+            --jq '.[0].number // empty')"
+
+          if [ -n "${EXISTING_PR}" ]; then
+            gh pr edit "${EXISTING_PR}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "${PR_TITLE}" \
+              --body "${PR_BODY}"
+            echo "Updated existing open Pull Request #${EXISTING_PR}."
+          else
+            gh pr create \
+              --repo "${GITHUB_REPOSITORY}" \
+              --head "${PR_BRANCH}" \
+              --base "${TARGET_BRANCH}" \
+              --title "${PR_TITLE}" \
+              --body "${PR_BODY}"
+          fi

@@ -123,5 +123,16 @@ If you configure a **custom domain** served from `/`, change `NEXT_PUBLIC_BASE_P
 
 [`.github/workflows/update-data.yml`](./.github/workflows/update-data.yml) runs on the 1st of every month (and on manual `workflow_dispatch`) to rebuild `public/data/` from Overpass API:
 
-- **Default (`delivery_mode: pr`):** Opens or updates an automated Pull Request (`chore/update-osm-geodata`) whenever `public/data/` changes. Ensure **Allow GitHub Actions to create and approve pull requests** is enabled under **Settings → Actions → General**.
+- **Default (`delivery_mode: pr`):** Pushes changes to `data/osm-update` and idempotently opens or updates a Pull Request via the GitHub CLI (`gh`) whenever `public/data/` changes. Ensure **Allow GitHub Actions to create and approve pull requests** is enabled under **Settings → Actions → General**.
 - **Direct commit (`delivery_mode: direct`):** Available when triggering the workflow manually to commit and push updated geodata directly to `main`.
+
+---
+
+## Git SHA-256 Repository Note
+
+This repository uses Git's **SHA-256 object format** (`--object-format=sha256`).
+
+- **Why manual checkout is used:** Standard `actions/checkout` initializes a SHA-1 repository by default and attempts to fetch the 64-character commit hash directly (`fatal: couldn't find remote ref <64-char-sha256>`). Similarly, third-party Git/PR actions often assume 40-character SHA-1 commit IDs.
+- **How CI workflows handle SHA-256:** Both [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml) and [`.github/workflows/update-data.yml`](./.github/workflows/update-data.yml) run an inline `git init --object-format=sha256` + branch-ref `git fetch` step using a masked ephemeral HTTP authorization header (never stored in `.git/config`), and `update-data.yml` uses the pre-installed GitHub CLI (`gh`) instead of third-party PR actions.
+- **Do not revert to `actions/checkout`:** Keep these manual SHA-256 checkout and `gh` PR steps in place unless GitHub adds verified end-to-end SHA-256 object format support across runner actions.
+- **Required GitHub repository setting:** Because `update-data.yml` opens Pull Requests by default, verify that **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests** is enabled.
