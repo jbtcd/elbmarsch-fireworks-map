@@ -1,0 +1,49 @@
+{
+  "updatedAt": "2026-12-24T12:37:43.783Z",
+  "sourceAttribution": "© OpenStreetMap contributors (ODbL)",
+  "municipalityName": "Samtgemeinde Elbmarsch",
+  "categories": {
+    "thatch": {
+      "featureCount": 7,
+      "rawOsmCount": 36,
+      "manualCount": 0,
+      "bufferMeters": 200
+    },
+    "fuel_biogas": {
+      "featureCount": 11,
+      "rawOsmCount": 17,
+      "manualCount": 0,
+      "bufferMeters": 200
+    },
+    "sensitive_facilities": {
+      "featureCount": 8,
+      "rawOsmCount": 28,
+      "manualCount": 0,
+      "bufferMeters": 100
+    },
+    "church": {
+      "featureCount": 3,
+      "rawOsmCount": 8,
+      "manualCount": 0,
+      "bufferMeters": 100
+    },
+    "agriculture": {
+      "featureCount": 59,
+      "rawOsmCount": 230,
+      "manualCount": 0,
+      "bufferMeters": 100
+    },
+    "green_roof": {
+      "featureCount": 0,
+      "rawOsmCount": 8,
+      "manualCount": 0,
+      "bufferMeters": 50
+    },
+    "nature_reserve": {
+      "featureCount": 118,
+      "rawOsmCount": 264,
+      "manualCount": 0,
+      "bufferMeters": 0
+    }
+  }
+}

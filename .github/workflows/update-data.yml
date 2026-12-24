@@ -1,0 +1,69 @@
+name: Refresh OpenStreetMap Geodata
+
+on:
+  schedule:
+    # Run monthly on the 1st at 04:15 UTC
+    - cron: "15 4 1 * *"
+  workflow_dispatch:
+    inputs:
+      delivery_mode:
+        description: "How to deliver updated public/data/ files (pr or direct)"
+        required: false
+        default: "pr"
+        type: choice
+        options:
+          - pr
+          - direct
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh-geodata:
+    name: Rebuild GeoJSON Ban Zones from Overpass API
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Fetch and preprocess geodata
+        run: bun run build:data
+
+      - name: Check for geodata changes
+        id: diff_check
+        run: |
+          if [ -n "$(git status --porcelain public/data)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open Pull Request with updated geodata
+        if: steps.diff_check.outputs.changed == 'true' && (github.event.inputs.delivery_mode == '' || github.event.inputs.delivery_mode == 'pr')
+        uses: peter-evans/create-pull-request@v7
+        with:
+          add-paths: public/data
+          branch: chore/update-osm-geodata
+          delete-branch: true
+          commit-message: "chore(data): refresh OpenStreetMap ban zones"
+          title: "chore(data): refresh OpenStreetMap ban zones"
+          body: |
+            Automated refresh of preprocessed GeoJSON ban zones (`public/data/`) for **Samtgemeinde Elbmarsch** from the OpenStreetMap Overpass API.
+
+      - name: Commit updated geodata directly to main
+        if: steps.diff_check.outputs.changed == 'true' && github.event.inputs.delivery_mode == 'direct'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data
+          git commit -m "chore(data): refresh OpenStreetMap ban zones"
+          git push

@@ -1,0 +1,89 @@
+name: "Fehlerhafte Verbotszone melden"
+description: "Eine Zone ist nicht mehr aktuell, falsch platziert oder fehlerhaft beschrieben."
+title: "[Fehlerhafte Zone]: "
+labels:
+  - "incorrect-zone"
+  - "data"
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Hier kannst du veraltete oder fehlerhaft dargestellte Verbotszonen melden (z. B. abgerissene Gebäude, falsche Einstufungen oder verschobene Flächen).
+
+        > **Hinweis zum Datenschutz:** Diese Meldung ist **öffentlich einsehbar**. Bitte gib **keine Namen oder privaten Kontaktdaten** von Eigentümern oder Anwohnern an.
+
+  - type: dropdown
+    id: error_type
+    attributes:
+      label: "Art des Fehlers"
+      options:
+        - "Gebäude oder Anlage existiert nicht mehr (z. B. Abriss, Umnutzung)"
+        - "Falsche Kategorie (z. B. kein Reetdach mehr / kein Stall)"
+        - "Position oder Größe der Fläche stimmt nicht"
+        - "Angezeigter Abstand oder Begründung erscheint falsch"
+        - "Darstellungsfehler auf der Karte"
+        - "Sonstiges"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: "Betroffene Kategorie"
+      options:
+        - "Reetdach- oder Fachwerkhaus (200 m)"
+        - "Tankstelle, Gas-/Öltank oder Biogasanlage (200 m)"
+        - "Krankenhaus, Kinder- oder Altersheim (100 m)"
+        - "Kirche (100 m)"
+        - "Stall, Scheune oder landwirtschaftlicher Betrieb (100 m)"
+        - "Haus mit Gründach (50 m)"
+        - "Naturschutzgebiet, Elbufer oder Waldrand (Fläche)"
+        - "Mehrere / unklar"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: municipality
+    attributes:
+      label: "Gemeinde"
+      options:
+        - "Drage"
+        - "Marschacht"
+        - "Tespe"
+        - "Grenzbereich / unsicher"
+    validations:
+      required: true
+
+  - type: input
+    id: location
+    attributes:
+      label: "Adresse oder Lagebeschreibung"
+      placeholder: "z. B. Tespe, Hauptstraße 5"
+    validations:
+      required: true
+
+  - type: input
+    id: coordinates
+    attributes:
+      label: "Koordinaten (optional)"
+      placeholder: "z. B. 53.3950, 10.4190"
+    validations:
+      required: false
+
+  - type: textarea
+    id: details
+    attributes:
+      label: "Was stimmt nicht und wie wäre es richtig?"
+      description: "Kurze Erklärung – Screenshots kannst du einfach per Drag & Drop einfügen."
+      placeholder: "z. B. Das Reetdach wurde 2025 durch Ziegel ersetzt."
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: "Kurze Bestätigung"
+      options:
+        - label: "Mir ist bewusst, dass diese Meldung öffentlich sichtbar ist und ich keine personenbezogenen Daten angegeben habe."
+          required: true

@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Next.js build outputs
+.next/
+out/
+
+# TypeScript & Next env
+next-env.d.ts
+*.tsbuildinfo
+
+# Local env files
+.env
+.env*.local
+
+# macOS & IDE
+.DS_Store

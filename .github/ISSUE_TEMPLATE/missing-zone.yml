@@ -1,0 +1,80 @@
+name: "Fehlende Verbotszone melden"
+description: "Ein Reetdachhaus, Gastank, Stall oder anderes Schutzobjekt fehlt auf der Karte."
+title: "[Fehlende Zone]: "
+labels:
+  - "missing-zone"
+  - "data"
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Vielen Dank für deine Mithilfe! Mit diesem Formular kannst du fehlende Objekte oder Flächen in der **Samtgemeinde Elbmarsch** melden.
+
+        > **Hinweis zum Datenschutz:** Diese Meldung ist **öffentlich einsehbar**. Bitte trage **keine Namen, Telefonnummern oder privaten Details von Eigentümern/Anwohnern** ein – Straße/Ort und Art des Objekts reichen aus.
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: "Art der fehlenden Verbotszone"
+      description: "Welche Kategorie trifft auf das Objekt oder die Fläche zu?"
+      options:
+        - "Reetdach- oder Fachwerkhaus (200 m)"
+        - "Tankstelle, Gas-/Öltank oder Biogasanlage (200 m)"
+        - "Krankenhaus, Kinder- oder Altersheim (100 m)"
+        - "Kirche (100 m)"
+        - "Stall, Scheune oder landwirtschaftlicher Betrieb (100 m)"
+        - "Haus mit Gründach (50 m)"
+        - "Naturschutzgebiet, Elbufer oder Waldrand (Fläche)"
+        - "Sonstiges / unsicher"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: municipality
+    attributes:
+      label: "Gemeinde"
+      options:
+        - "Drage"
+        - "Marschacht"
+        - "Tespe"
+        - "Grenzbereich / unsicher"
+    validations:
+      required: true
+
+  - type: input
+    id: location
+    attributes:
+      label: "Adresse oder Lagebeschreibung"
+      description: "Ortsteil und Straße (ggf. Hausnummer) oder eine eindeutige Beschreibung (z. B. Kreuzung)."
+      placeholder: "z. B. Bütlingen, Musterstraße 12 oder gegenüber der Bushaltestelle"
+    validations:
+      required: true
+
+  - type: input
+    id: coordinates
+    attributes:
+      label: "Koordinaten (optional, aber sehr hilfreich)"
+      description: "In Google Maps, Apple Karten oder OpenStreetMap per Rechtsklick/Gedrückthalten kopieren."
+      placeholder: "z. B. 53.4012, 10.4234"
+    validations:
+      required: false
+
+  - type: textarea
+    id: details
+    attributes:
+      label: "Zusätzliche Hinweise (optional)"
+      description: "z. B. seit wann vorhanden, ob es sich um einen oberirdischen Tank handelt oder ob ein Link/Screenshot hilfreich ist. Bilder kannst du hier einfach per Drag & Drop einfügen."
+      placeholder: "z. B. oberirdischer Flüssiggastank hinter dem Nebengebäude, auf dem Luftbild schwer zu erkennen."
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: "Kurze Bestätigung"
+      options:
+        - label: "Mir ist bewusst, dass diese Meldung öffentlich sichtbar ist und ich habe keine personenbezogenen Daten (wie Namen von Anwohnern) angegeben."
+          required: true
+        - label: "Es handelt sich nicht um einen akuten Notfall (bei Gefahr bitte direkt 112 wählen)."
+          required: true

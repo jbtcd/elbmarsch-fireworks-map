@@ -1,0 +1,11 @@
+# Keep blank issues enabled so users can also report general bugs or UI issues.
+# Set to false if you only want structured reports via the templates below.
+blank_issues_enabled: true
+
+contact_links:
+  - name: "Zur interaktiven Karte"
+    url: "https://<dein-username>.github.io/feuerwerk-elbmarsch/"
+    about: "Öffne die aktuelle Orientierungskarte für die Samtgemeinde Elbmarsch."
+  - name: "OpenStreetMap (Datenquelle)"
+    url: "https://www.openstreetmap.org/"
+    about: "Mit einem eigenen OSM-Konto kannst du Gebäude, Dächer oder Flächen direkt an der Quelle ergänzen."
