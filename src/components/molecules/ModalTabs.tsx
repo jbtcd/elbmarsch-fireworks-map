@@ -61,7 +61,7 @@ export function ModalTabs<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="flex gap-1.5 overflow-x-auto border-b border-slate-200 bg-slate-50/80 px-5 pt-2.5"
+      className="relative z-10 flex shrink-0 gap-1.5 overflow-x-auto bg-slate-50/90 px-4 pt-2.5 shadow-[inset_0_-1px_0_0_#e2e8f0] sm:px-5"
     >
       {tabs.map((tab, index) => {
         const isSelected = tab.id === activeTab;
@@ -79,10 +79,10 @@ export function ModalTabs<T extends string>({
             tabIndex={isSelected ? 0 : -1}
             onClick={() => onSelectTab(tab.id)}
             onKeyDown={(event) => handleKeyDown(event, index)}
-            className={`relative shrink-0 cursor-pointer rounded-t-xl px-3.5 py-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-slate-900 sm:text-[13px] ${
+            className={`relative shrink-0 cursor-pointer rounded-t-xl px-3.5 py-2.5 text-xs leading-normal font-bold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-slate-900 sm:text-[13px] ${
               isSelected
-                ? "bg-white text-slate-900 shadow-2xs ring-1 ring-slate-200/90"
-                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                ? "z-10 border-x border-t border-slate-200 bg-white text-slate-900"
+                : "border-x border-t border-transparent text-slate-600 hover:bg-slate-200/50 hover:text-slate-900"
             }`}
           >
             {tab.label}

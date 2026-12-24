@@ -94,7 +94,7 @@ export function InfoRulesModal({
         aria-labelledby="info-modal-title"
         className="relative z-10 flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-slate-900/10"
       >
-        <div className="flex items-center justify-between px-5 py-3.5">
+        <div className="flex shrink-0 items-center justify-between px-5 py-3.5">
           <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600">
               <Icon name="info" className="h-4 w-4" />
@@ -130,7 +130,7 @@ export function InfoRulesModal({
           id={`${MODAL_ID_PREFIX}-tabpanel-${activeTab}`}
           aria-labelledby={`${MODAL_ID_PREFIX}-tab-${activeTab}`}
           tabIndex={0}
-          className="overflow-y-auto px-5 py-4 text-sm text-slate-700 focus:outline-none"
+          className="min-h-0 flex-1 overflow-y-auto px-5 py-4 text-sm text-slate-700 focus:outline-none"
         >
           {activeTab === "general" ? (
             <div className="space-y-4">
@@ -238,7 +238,7 @@ export function InfoRulesModal({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/80 px-5 py-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/80 px-5 py-3">
           <p className="text-[11px] font-medium text-slate-500">
             {GERMAN_UI_COPY.privateProjectShortNote}
           </p>
