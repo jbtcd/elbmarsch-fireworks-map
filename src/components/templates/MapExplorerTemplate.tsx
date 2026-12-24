@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { RegionFocusTarget } from "@/components/molecules/RegionQuickJump";
 import { TopControlBar } from "@/components/molecules/TopControlBar";
 import { CategoryLegend } from "@/components/organisms/CategoryLegend";
 import {
@@ -19,14 +20,13 @@ import {
   type HoverTooltipState,
 } from "@/components/organisms/HoverZoneTooltip";
 import { InfoRulesModal } from "@/components/organisms/InfoRulesModal";
-import { MobileZoneSheet } from "@/components/organisms/MobileZoneSheet";
+import {
+  MobileZoneSheet,
+  type TappedZoneState,
+} from "@/components/organisms/MobileZoneSheet";
 import { ZONE_CATEGORIES } from "@/config/zones.config";
 import { withBasePath } from "@/lib/base-path";
-import type {
-  GeodataMeta,
-  ZoneCategoryConfig,
-  ZoneCategoryId,
-} from "@/types/zones";
+import type { GeodataMeta, ZoneCategoryId } from "@/types/zones";
 
 export function MapExplorerTemplate(): JSX.Element {
   const defaultVisibleSet = useMemo(
@@ -39,10 +39,10 @@ export function MapExplorerTemplate(): JSX.Element {
 
   const [visibleCategoryIds, setVisibleCategoryIds] =
     useState<ReadonlySet<ZoneCategoryId>>(defaultVisibleSet);
+  const [activeRegionTarget, setActiveRegionTarget] =
+    useState<RegionFocusTarget>("all");
   const [hoverState, setHoverState] = useState<HoverTooltipState | null>(null);
-  const [tappedCategories, setTappedCategories] = useState<
-    readonly ZoneCategoryConfig[] | null
-  >(null);
+  const [tappedState, setTappedState] = useState<TappedZoneState | null>(null);
   const [isInfoOpen, setIsInfoOpen] = useState<boolean>(false);
   const [meta, setMeta] = useState<GeodataMeta | null>(null);
 
@@ -84,7 +84,13 @@ export function MapExplorerTemplate(): JSX.Element {
     );
   }, []);
 
+  const handleSelectRegionTarget = useCallback((target: RegionFocusTarget) => {
+    setActiveRegionTarget(target);
+    mapHandleRef.current?.focusRegion(target);
+  }, []);
+
   const handleResetView = useCallback(() => {
+    setActiveRegionTarget("all");
     mapHandleRef.current?.resetView();
   }, []);
 
@@ -97,7 +103,7 @@ export function MapExplorerTemplate(): JSX.Element {
   }, []);
 
   const handleCloseMobileSheet = useCallback(() => {
-    setTappedCategories(null);
+    setTappedState(null);
   }, []);
 
   return (
@@ -106,12 +112,14 @@ export function MapExplorerTemplate(): JSX.Element {
         mapRef={mapHandleRef}
         visibleCategoryIds={visibleCategoryIds}
         onHoverChange={setHoverState}
-        onTapZone={setTappedCategories}
+        onTapZone={setTappedState}
       />
 
       <TopControlBar
         onOpenInfo={handleOpenInfo}
         onResetView={handleResetView}
+        activeRegionTarget={activeRegionTarget}
+        onSelectRegionTarget={handleSelectRegionTarget}
       />
 
       <CategoryLegend
@@ -123,7 +131,7 @@ export function MapExplorerTemplate(): JSX.Element {
       <HoverZoneTooltip hoverState={hoverState} />
 
       <MobileZoneSheet
-        categories={tappedCategories}
+        tappedState={tappedState}
         onClose={handleCloseMobileSheet}
       />
 

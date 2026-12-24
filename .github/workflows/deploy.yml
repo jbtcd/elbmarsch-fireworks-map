@@ -71,6 +71,8 @@ jobs:
         env:
           # Set NEXT_PUBLIC_BASE_PATH to "" if deploying to a custom root domain instead of https://<user>.github.io/<repo-name>/
           NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+          # Override NEXT_PUBLIC_SITE_URL (e.g. "https://example.de") when switching to a custom domain
+          NEXT_PUBLIC_SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
         run: bun run build
 
       - name: Configure GitHub Pages

@@ -11,6 +11,12 @@ export interface MapConfig {
     readonly fillColor: string;
     readonly fillOpacity: number;
   };
+  readonly regionDivider: {
+    readonly lineColor: string;
+    readonly lineWidth: number;
+    readonly lineOpacity: number;
+    readonly lineDasharray: readonly [number, number];
+  };
   readonly boundary: {
     readonly lineColor: string;
     readonly lineWidth: number;
@@ -28,16 +34,22 @@ const DEFAULT_STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
 export const MAP_CONFIG: MapConfig = {
   // Switchable centrally (or via NEXT_PUBLIC_MAP_STYLE_URL) if migrating to Mapbox later.
   styleUrl: process.env.NEXT_PUBLIC_MAP_STYLE_URL?.trim() || DEFAULT_STYLE_URL,
-  initialCenter: [10.375, 53.418] as const,
-  initialZoom: 11.5,
-  minZoom: 10,
+  initialCenter: [10.45, 53.33] as const,
+  initialZoom: 10.4,
+  minZoom: 9,
   maxZoom: 18,
   boundsPaddingRatio: 0.06,
-  maxBoundsPaddingKm: 4,
+  maxBoundsPaddingKm: 5,
   queryBboxBufferMeters: 250,
   mask: {
     fillColor: "#0f172a",
     fillOpacity: 0.65,
+  },
+  regionDivider: {
+    lineColor: "#334155",
+    lineWidth: 1.5,
+    lineOpacity: 0.65,
+    lineDasharray: [4, 3],
   },
   boundary: {
     lineColor: "#0f172a",

@@ -5,7 +5,7 @@ blank_issues_enabled: true
 contact_links:
   - name: "Zur interaktiven Karte"
     url: "https://jbtcd.github.io/elbmarsch-fireworks-map/"
-    about: "Öffne die aktuelle Orientierungskarte für die Samtgemeinde Elbmarsch."
+    about: "Öffne die aktuelle Orientierungskarte für die Samtgemeinden Elbmarsch, Bardowick und Scharnebeck."
   - name: "OpenStreetMap (Datenquelle)"
     url: "https://www.openstreetmap.org/"
     about: "Mit einem eigenen OSM-Konto kannst du Gebäude, Dächer oder Flächen direkt an der Quelle ergänzen."

@@ -9,7 +9,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Hier kannst du veraltete oder fehlerhaft dargestellte Verbotszonen melden (z. B. abgerissene Gebäude, falsche Einstufungen oder verschobene Flächen).
+        Hier kannst du veraltete oder fehlerhaft dargestellte Verbotszonen in den **Samtgemeinden Elbmarsch, Bardowick und Scharnebeck** melden (z. B. abgerissene Gebäude, falsche Einstufungen oder verschobene Flächen).
 
         > **Hinweis zum Datenschutz:** Diese Meldung ist **öffentlich einsehbar**. Bitte gib **keine Namen oder privaten Kontaktdaten** von Eigentümern oder Anwohnern an.
 
@@ -47,11 +47,11 @@ body:
   - type: dropdown
     id: municipality
     attributes:
-      label: "Gemeinde"
+      label: "Samtgemeinde / Gebiet"
       options:
-        - "Drage"
-        - "Marschacht"
-        - "Tespe"
+        - "Samtgemeinde Elbmarsch"
+        - "Samtgemeinde Bardowick"
+        - "Samtgemeinde Scharnebeck"
         - "Grenzbereich / unsicher"
     validations:
       required: true
@@ -59,8 +59,9 @@ body:
   - type: input
     id: location
     attributes:
-      label: "Adresse oder Lagebeschreibung"
-      placeholder: "z. B. Tespe, Hauptstraße 5"
+      label: "Gemeinde/Ortsteil und Adresse oder Lagebeschreibung"
+      description: "Bitte nenne die Mitgliedsgemeinde bzw. den Ortsteil und die Straße (ggf. Hausnummer)."
+      placeholder: "z. B. Scharnebeck, Hauptstraße 5 oder Tespe, Elbuferstraße"
     validations:
       required: true
 

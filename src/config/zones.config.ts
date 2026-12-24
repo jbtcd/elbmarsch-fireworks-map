@@ -1,3 +1,4 @@
+import { COMBINED_REGIONS_SHORT_LABEL } from "@/config/regions.config";
 import type {
   RadiusClassification,
   ZoneCategoryConfig,
@@ -13,7 +14,7 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
     fillOpacity: 0.34,
     reason:
       "Extrem hohe Brandgefahr durch Funkenflug; trockenes Reet und altes Holz entzünden sich sofort.",
-    legalBasis: "§ 23 Abs. 1 1. SprengV / Bekanntmachung SG Elbmarsch",
+    legalBasis: "§ 23 Abs. 1 1. SprengV (kommunale Bekanntmachungen beachten)",
     osmQueries: [
       '["roof:material"="thatch"]',
       '["building:architecture"="half-timbered"]',
@@ -21,7 +22,7 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
     defaultVisible: true,
     radiusClassification: "municipal_notice",
     radiusOrigin:
-      "Üblicher 200-m-Schutzabstand gemäß kommunalen Bekanntmachungen zu § 23 Abs. 1 1. SprengV wegen besonders hoher Brand- und Funkenfluggefahr.",
+      "200-m-Schutzabstand auf Basis von § 23 Abs. 1 1. SprengV und kommunalen Bekanntmachungen (ausgehend von der SG Elbmarsch einheitlich als Orientierungswert für alle drei Samtgemeinden dargestellt).",
   },
   {
     id: "fuel_biogas",
@@ -31,7 +32,7 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
     fillOpacity: 0.34,
     reason:
       "Akute Brand- und Explosionsgefahr durch leicht entzündliche Gase, Dämpfe und Kraftstoffe.",
-    legalBasis: "§ 23 Abs. 1 1. SprengV / Bekanntmachung SG Elbmarsch",
+    legalBasis: "§ 23 Abs. 1 1. SprengV (kommunale Bekanntmachungen beachten)",
     osmQueries: [
       '["amenity"="fuel"]',
       '["plant:source"="biomass"]',
@@ -40,7 +41,7 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
     defaultVisible: true,
     radiusClassification: "municipal_notice",
     radiusOrigin:
-      "Üblicher 200-m-Schutzabstand gemäß kommunalen Bekanntmachungen rund um leicht entzündliche Kraftstoff-, Flüssiggas-, Öl- und Biogasanlagen.",
+      "200-m-Schutzabstand rund um leicht entzündliche Kraftstoff-, Flüssiggas-, Öl- und Biogasanlagen (ausgehend von kommunalen Bekanntmachungen der SG Elbmarsch einheitlich als Orientierungswert dargestellt).",
   },
   {
     id: "chemical_industrial",
@@ -181,7 +182,7 @@ export function formatRadiusOriginDistance(bufferMeters: number): string {
 export const RADIUS_CLASSIFICATION_LABELS: Readonly<
   Record<RadiusClassification, string>
 > = {
-  municipal_notice: "Bekanntmachung / fester Abstand",
+  municipal_notice: "Bekanntmachung / 200-m-Orientierung",
   guideline_proximity: "Richtwert „unmittelbare Nähe“",
   precautionary_buffer: "Vorsorglicher Sicherheitsabstand",
   original_area: "Originalfläche ohne Zusatzpuffer",
@@ -198,18 +199,21 @@ export interface RadiusMethodologyItem {
 }
 
 export const GERMAN_UI_COPY = {
-  siteTitle: "Feuerwerksverbotszonen Samtgemeinde Elbmarsch",
-  siteSubtitle: "Drage · Marschacht · Tespe",
+  siteTitle: "Feuerwerksverbotszonen",
+  siteSubtitle: `Samtgemeinden ${COMBINED_REGIONS_SHORT_LABEL}`,
   metaDescription:
-    "Private, interaktive Orientierungskarte der Feuerwerksverbotszonen (Kategorie F2) in der Samtgemeinde Elbmarsch (Drage, Marschacht und Tespe) auf Basis von OpenStreetMap.",
+    "Private, interaktive Orientierungskarte der Feuerwerksverbotszonen (Kategorie F2) in den Samtgemeinden Elbmarsch, Bardowick und Scharnebeck auf Basis von OpenStreetMap.",
   privateProjectShortNote:
-    "Privates Projekt – keine offizielle Karte der SG Elbmarsch",
+    "Privates Projekt – keine offizielle Karte der Samtgemeinden",
   legendTitle: "Legende",
   legendShowAll: "Alle einblenden",
   legendHideAll: "Alle ausblenden",
   legendExpandAria: "Legende ein- oder ausklappen",
   infoButtonLabel: "Hinweise & Regeln",
-  resetViewLabel: "Ansicht zurücksetzen",
+  resetViewLabel: `Gesamtansicht zurücksetzen (${COMBINED_REGIONS_SHORT_LABEL})`,
+  resetViewButtonText: "Gesamtansicht",
+  regionJumpAllLabel: "Alle",
+  regionJumpAriaLabel: "Kartenausschnitt nach Samtgemeinde auswählen",
   loadingLabel: "Kartendaten werden geladen…",
   errorLabel: "Kartendaten konnten nicht geladen werden.",
   tooltipHeaderSingle: "Feuerwerksverbot (Kat. F2)",
@@ -221,7 +225,7 @@ export const GERMAN_UI_COPY = {
   modalTabListAriaLabel: "Abschnitte im Hinweisdialog",
   privateProjectHeading: "Privates Projekt – kein offizielles Angebot",
   privateProjectText:
-    "Diese Karte ist ein privates, nicht-kommerzielles Informationsprojekt. Es besteht keinerlei Verbindung, Beauftragung oder Freigabe durch die Samtgemeinde Elbmarsch oder die Mitgliedsgemeinden Drage, Marschacht und Tespe. Rechtsverbindliche Auskünfte erteilen ausschließlich die amtlichen Bekanntmachungen sowie das Ordnungsamt der Samtgemeinde Elbmarsch.",
+    "Diese Karte ist ein privates, nicht-kommerzielles Informationsprojekt. Es besteht keinerlei Verbindung, Beauftragung oder Freigabe durch die Samtgemeinde Elbmarsch, die Samtgemeinde Bardowick oder die Samtgemeinde Scharnebeck (noch deren Mitgliedsgemeinden oder die Landkreise Harburg und Lüneburg). Rechtsverbindliche Auskünfte erteilen ausschließlich die jeweiligen amtlichen Bekanntmachungen sowie die zuständigen Ordnungsämter.",
   modalRulesHeading: "Allgemeine Vorschriften (Kategorie F2)",
   modalDataHeading: "Datenstand & Quelle",
   modalDataUpdatedPrefix: "Letzte Aktualisierung der OSM-Geodaten:",
@@ -233,18 +237,18 @@ export const GERMAN_UI_COPY = {
     "Als „Richtwert / vorsorglicher Sicherheitsabstand“ ausgewiesene Bereiche (etwa rund um Chemie- und gefahrstoffsensible Industrieanlagen) stellen vorsorgliche Orientierungsabstände nach § 23 Abs. 1 1. SprengV dar und keine behördlich vermessenen Sonderverbotszonen.",
   feedbackHeading: "Fehlende oder falsche Fläche aufgefallen?",
   feedbackDescription:
-    "Fehlende Reetdächer, Gastanks, Ställe oder veraltete Einträge können über GitHub gemeldet werden (kostenloses GitHub-Konto erforderlich). Bitte veröffentlichen Sie dabei keine personenbezogenen Daten wie Namen oder Telefonnummern von Eigentümern oder Anwohnern.",
+    "Fehlende Reetdächer, Gastanks, Ställe oder veraltete Einträge in den Samtgemeinden Elbmarsch, Bardowick und Scharnebeck können über GitHub gemeldet werden (kostenloses GitHub-Konto erforderlich). Bitte veröffentlichen Sie dabei keine personenbezogenen Daten wie Namen oder Telefonnummern von Eigentümern oder Anwohnern.",
   feedbackCompactText:
     "Fehlende oder fehlerhafte Zone entdeckt? Jetzt auf GitHub melden",
   feedbackButtonLabel: "Fläche auf GitHub melden",
   radiiIntroHeading: "Wie kommen die dargestellten Abstände zustande?",
   radiiIntroLead:
-    "Die auf dieser Karte gezeigten Radien und Flächen setzen sich aus vier Kategorietypen zusammen:",
+    "Die auf dieser Karte gezeigten Radien und Flächen für die Samtgemeinden Elbmarsch, Bardowick und Scharnebeck setzen sich aus vier Kategorietypen zusammen:",
   radiiMethodologyItems: [
     {
       title: "1. Explizite Abstandsangaben (200 m)",
       description:
-        "Abstände, die in kommunalen Bekanntmachungen zur 1. SprengV für die Samtgemeinde Elbmarsch regelmäßig konkret genannt werden (z. B. rund um Reetdach- und Fachwerkhäuser sowie Tankstellen, Gas-/Öltanks und Biogasanlagen).",
+        "Schutzabstände auf Grundlage von § 23 Abs. 1 1. SprengV und kommunalen Bekanntmachungen (z. B. rund um Reetdach- und Fachwerkhäuser sowie Tankstellen, Gas-/Öltanks und Biogasanlagen). Der 200-m-Wert wurde ausgehend von Bekanntmachungen der SG Elbmarsch konfiguriert und wird zur einheitlichen Orientierung auch für Bardowick und Scharnebeck angewendet.",
     },
     {
       title: "2. Konfigurierbare Richtwerte für „unmittelbare Nähe“",
@@ -265,13 +269,13 @@ export const GERMAN_UI_COPY = {
   radiiCategoriesHeading: "Übersicht aller Kategorien & Radien",
   radiiProvenanceHeading: "Datenherkunft & Grenzen der Darstellung",
   radiiProvenanceText:
-    "Alle Geometrien werden zur Bauzeit automatisiert aus OpenStreetMap (über die Overpass API) abgerufen, mithilfe von Turf.js gepuffert und zusammengeführt sowie bei Bedarf durch manuell gepflegte Einträge ergänzt. Da OpenStreetMap ein Gemeinschaftsprojekt ist, können insbesondere private Flüssiggastanks, neu eingedeckte Reetdächer oder bauliche Änderungen fehlen oder veraltet sein.",
+    "Alle Geometrien werden zur Bauzeit automatisiert aus OpenStreetMap (über die Overpass API) abgerufen, mithilfe von Turf.js gepuffert und zusammengeführt sowie bei Bedarf durch manuell gepflegte statische GeoJSON-Dateien ergänzt. Da OpenStreetMap ein Gemeinschaftsprojekt ist, können insbesondere private Flüssiggastanks, neu eingedeckte Reetdächer oder bauliche Änderungen fehlen oder veraltet sein.",
   modalCloseButton: "Verstanden",
   generalRules: [
     {
       title: "Zeitraum",
       description:
-        "Das Abbrennen pyrotechnischer Gegenstände der Kategorie F2 ist ausschließlich am 31. Dezember und am 1. Januar gestattet.",
+        "Das Abbrennen pyrotechnischer Gegenstände der Kategorie F2 ist bundesweit ausschließlich am 31. Dezember und am 1. Januar gestattet.",
     },
     {
       title: "Mindestalter",
@@ -289,9 +293,9 @@ export const GERMAN_UI_COPY = {
         "Abgebrannte Feuerwerksreste müssen nach dem Auskühlen vollständig eingesammelt und ordnungsgemäß über den Restmüll entsorgt werden.",
     },
     {
-      title: "Bußgeld bei Verstößen",
+      title: "Bußgeld & örtliche Regelungen",
       description:
-        "Verstöße gegen die Abbrennverbote stellen eine Ordnungswidrigkeit dar und können gemäß Bekanntmachung mit einem Bußgeld von bis zu 1.000 € geahndet werden.",
+        "Verstöße gegen die Abbrennverbote nach § 23 Abs. 1 1. SprengV stellen eine Ordnungswidrigkeit dar (in Bekanntmachungen der SG Elbmarsch wird z. B. auf Bußgelder bis zu 1.000 € hingewiesen; die konkrete Bußgeldpraxis und örtliche Regelungen richten sich nach der jeweils zuständigen Kommune bzw. Behörde).",
     },
   ] satisfies readonly GeneralRuleItem[],
 } as const;

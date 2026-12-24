@@ -1,7 +1,10 @@
 import { bbox, booleanPointInPolygon, buffer, point } from "@turf/turf";
+import type { RegionId } from "@/config/regions.config";
 import { isZoneCategoryId, ZONE_CATEGORIES } from "@/config/zones.config";
 import type {
   BoundaryFeatureCollection,
+  RegionFeatureCollection,
+  RegionFeatureProperties,
   ZoneCategoryConfig,
   ZoneCategoryId,
 } from "@/types/zones";
@@ -10,7 +13,7 @@ export type LngLatTuple = readonly [number, number];
 export type BoundingBox2D = readonly [number, number, number, number];
 
 /**
- * Computes the [minLng, minLat, maxLng, maxLat] bounding box of the boundary collection.
+ * Computes the [minLng, minLat, maxLng, maxLat] bounding box of a boundary collection.
  */
 export function computeBoundaryBbox(
   boundary: BoundaryFeatureCollection,
@@ -20,7 +23,27 @@ export function computeBoundaryBbox(
 }
 
 /**
- * Expands the boundary by a configurable kilometer radius to calculate MapLibre `maxBounds`.
+ * Computes the [minLng, minLat, maxLng, maxLat] bounding box of a single Samtgemeinde region.
+ */
+export function computeRegionBbox(
+  regions: RegionFeatureCollection | null,
+  regionId: RegionId,
+): BoundingBox2D | null {
+  if (!regions) {
+    return null;
+  }
+  const match = regions.features.find(
+    (feature) => feature.properties?.regionId === regionId,
+  );
+  if (!match) {
+    return null;
+  }
+  const [minLng, minLat, maxLng, maxLat] = bbox(match);
+  return [minLng, minLat, maxLng, maxLat] as const;
+}
+
+/**
+ * Expands the combined boundary by a configurable kilometer radius to calculate MapLibre `maxBounds`.
  */
 export function computeMaxBounds(
   boundary: BoundaryFeatureCollection,
@@ -33,7 +56,7 @@ export function computeMaxBounds(
 }
 
 /**
- * Checks whether a geographic coordinate lies inside the Samtgemeinde Elbmarsch boundary.
+ * Checks whether a geographic coordinate lies inside the combined covered area boundary.
  */
 export function isCoordinateInsideBoundary(
   coordinate: LngLatTuple,
@@ -44,6 +67,23 @@ export function isCoordinateInsideBoundary(
   }
   const pt = point([coordinate[0], coordinate[1]]);
   return boundary.features.some((feature) => booleanPointInPolygon(pt, feature));
+}
+
+/**
+ * Identifies which Samtgemeinde contains the given geographic coordinate.
+ */
+export function resolveRegionAtCoordinate(
+  coordinate: LngLatTuple,
+  regions: RegionFeatureCollection | null,
+): RegionFeatureProperties | null {
+  if (!regions || regions.features.length === 0) {
+    return null;
+  }
+  const pt = point([coordinate[0], coordinate[1]]);
+  const match = regions.features.find((feature) =>
+    booleanPointInPolygon(pt, feature),
+  );
+  return match?.properties ?? null;
 }
 
 /**

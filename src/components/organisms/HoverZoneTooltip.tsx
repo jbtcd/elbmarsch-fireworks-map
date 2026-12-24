@@ -11,6 +11,7 @@ export interface HoverTooltipState {
   readonly y: number;
   readonly viewportWidth: number;
   readonly viewportHeight: number;
+  readonly regionName: string | null;
   readonly categories: readonly ZoneCategoryConfig[];
 }
 
@@ -18,7 +19,7 @@ export interface HoverZoneTooltipProps {
   readonly hoverState: HoverTooltipState | null;
 }
 
-const TOOLTIP_WIDTH = 320;
+const TOOLTIP_WIDTH = 328;
 const CURSOR_OFFSET = 16;
 
 export function HoverZoneTooltip({
@@ -36,8 +37,8 @@ export function HoverZoneTooltip({
     : hoverState.x + CURSOR_OFFSET;
 
   const estimatedHeight = Math.min(
-    420,
-    56 + hoverState.categories.length * 104,
+    440,
+    72 + hoverState.categories.length * 104,
   );
   const placeAbove =
     hoverState.y + CURSOR_OFFSET + estimatedHeight >
@@ -60,9 +61,16 @@ export function HoverZoneTooltip({
       }}
       className="pointer-events-none fixed top-0 left-0 z-30 hidden rounded-2xl bg-white/97 p-3 shadow-xl ring-1 ring-slate-900/12 backdrop-blur-md md:block"
     >
-      <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-red-700">
-        <Icon name="shieldAlert" className="h-4 w-4 shrink-0" />
-        <span>{headerLabel}</span>
+      <div className="mb-2 flex items-start justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs font-bold text-red-700">
+          <Icon name="shieldAlert" className="h-4 w-4 shrink-0" />
+          <span>{headerLabel}</span>
+        </div>
+        {hoverState.regionName && (
+          <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+            {hoverState.regionName}
+          </span>
+        )}
       </div>
       <div className="max-h-80 space-y-2 overflow-hidden">
         {hoverState.categories.map((category) => (

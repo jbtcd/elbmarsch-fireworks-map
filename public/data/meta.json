@@ -1,17 +1,72 @@
 {
-  "updatedAt": "2026-12-24T12:55:33.850Z",
+  "updatedAt": "2026-12-24T14:13:12.534Z",
   "sourceAttribution": "© OpenStreetMap contributors (ODbL)",
-  "municipalityName": "Samtgemeinde Elbmarsch",
+  "municipalityName": "Samtgemeinden Elbmarsch, Bardowick & Scharnebeck",
+  "regions": [
+    {
+      "id": "elbmarsch",
+      "name": "Samtgemeinde Elbmarsch",
+      "district": "Landkreis Harburg",
+      "osmRelationId": "relation/2083498",
+      "memberMunicipalities": [
+        "Drage",
+        "Marschacht",
+        "Tespe"
+      ]
+    },
+    {
+      "id": "bardowick",
+      "name": "Samtgemeinde Bardowick",
+      "district": "Landkreis Lüneburg",
+      "osmRelationId": "relation/1969559",
+      "memberMunicipalities": [
+        "Bardowick",
+        "Barum",
+        "Handorf",
+        "Mechtersen",
+        "Radbruch",
+        "Vögelsen",
+        "Wittorf"
+      ]
+    },
+    {
+      "id": "scharnebeck",
+      "name": "Samtgemeinde Scharnebeck",
+      "district": "Landkreis Lüneburg",
+      "osmRelationId": "relation/1969584",
+      "memberMunicipalities": [
+        "Artlenburg",
+        "Brietlingen",
+        "Echem",
+        "Hittbergen",
+        "Hohnstorf (Elbe)",
+        "Lüdersburg",
+        "Rullstorf",
+        "Scharnebeck"
+      ]
+    }
+  ],
+  "manualZones": {
+    "fileCount": 1,
+    "featureCount": 1,
+    "outOfBoundsCount": 0,
+    "files": [
+      {
+        "path": "Niedersachsen/Landkreis Harburg/Samtgemeinde Elbmarsch/bruno-bock-marschacht.geojson",
+        "featureCount": 1
+      }
+    ]
+  },
   "categories": {
     "thatch": {
-      "featureCount": 7,
-      "rawOsmCount": 36,
+      "featureCount": 8,
+      "rawOsmCount": 38,
       "manualCount": 0,
       "bufferMeters": 200
     },
     "fuel_biogas": {
-      "featureCount": 11,
-      "rawOsmCount": 17,
+      "featureCount": 31,
+      "rawOsmCount": 107,
       "manualCount": 0,
       "bufferMeters": 200
     },
@@ -22,32 +77,32 @@
       "bufferMeters": 200
     },
     "sensitive_facilities": {
-      "featureCount": 8,
-      "rawOsmCount": 28,
+      "featureCount": 29,
+      "rawOsmCount": 116,
       "manualCount": 0,
       "bufferMeters": 100
     },
     "church": {
-      "featureCount": 3,
-      "rawOsmCount": 8,
+      "featureCount": 20,
+      "rawOsmCount": 54,
       "manualCount": 0,
       "bufferMeters": 100
     },
     "agriculture": {
-      "featureCount": 59,
-      "rawOsmCount": 230,
+      "featureCount": 175,
+      "rawOsmCount": 745,
       "manualCount": 0,
       "bufferMeters": 100
     },
     "green_roof": {
       "featureCount": 0,
-      "rawOsmCount": 8,
+      "rawOsmCount": 26,
       "manualCount": 0,
       "bufferMeters": 50
     },
     "nature_reserve": {
-      "featureCount": 118,
-      "rawOsmCount": 264,
+      "featureCount": 581,
+      "rawOsmCount": 1121,
       "manualCount": 0,
       "bufferMeters": 0
     }

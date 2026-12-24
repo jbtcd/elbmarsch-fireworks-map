@@ -5,6 +5,7 @@ import type {
   MultiPolygon,
   Polygon,
 } from "geojson";
+import type { RegionId } from "@/config/regions.config";
 
 export const ZONE_CATEGORY_IDS = [
   "thatch",
@@ -43,14 +44,28 @@ export type ZoneFeatureProperties = {
   readonly categoryId: ZoneCategoryId;
 };
 
+export type RegionFeatureProperties = {
+  readonly regionId: RegionId;
+  readonly name: string;
+  readonly district: string;
+};
+
 export type BoundaryGeometry = Polygon | MultiPolygon;
 export type BoundaryFeature = Feature<BoundaryGeometry, GeoJsonProperties>;
 export type BoundaryFeatureCollection = FeatureCollection<
   BoundaryGeometry,
   GeoJsonProperties
 >;
+export type RegionFeature = Feature<BoundaryGeometry, RegionFeatureProperties>;
+export type RegionFeatureCollection = FeatureCollection<
+  BoundaryGeometry,
+  RegionFeatureProperties
+>;
 export type ZoneFeature = Feature<BoundaryGeometry, ZoneFeatureProperties>;
-export type ZoneFeatureCollection = FeatureCollection<BoundaryGeometry, ZoneFeatureProperties>;
+export type ZoneFeatureCollection = FeatureCollection<
+  BoundaryGeometry,
+  ZoneFeatureProperties
+>;
 
 export interface CategoryMetaStats {
   readonly featureCount: number;
@@ -59,9 +74,31 @@ export interface CategoryMetaStats {
   readonly bufferMeters: number;
 }
 
+export interface RegionMetaEntry {
+  readonly id: RegionId;
+  readonly name: string;
+  readonly district: string;
+  readonly osmRelationId: string | null;
+  readonly memberMunicipalities: readonly string[];
+}
+
+export interface ManualZoneFileMeta {
+  readonly path: string;
+  readonly featureCount: number;
+}
+
+export interface ManualZonesMetaSummary {
+  readonly fileCount: number;
+  readonly featureCount: number;
+  readonly outOfBoundsCount: number;
+  readonly files: readonly ManualZoneFileMeta[];
+}
+
 export interface GeodataMeta {
   readonly updatedAt: string;
   readonly sourceAttribution: string;
   readonly municipalityName: string;
+  readonly regions: readonly RegionMetaEntry[];
+  readonly manualZones: ManualZonesMetaSummary;
   readonly categories: Readonly<Record<ZoneCategoryId, CategoryMetaStats>>;
 }

@@ -9,9 +9,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Vielen Dank für deine Mithilfe! Mit diesem Formular kannst du fehlende Objekte oder Flächen in der **Samtgemeinde Elbmarsch** melden.
+        Vielen Dank für deine Mithilfe! Mit diesem Formular kannst du fehlende Objekte oder Flächen in den **Samtgemeinden Elbmarsch, Bardowick und Scharnebeck** melden.
 
-        > **Hinweis zum Datenschutz:** Diese Meldung ist **öffentlich einsehbar**. Bitte trage **keine Namen, Telefonnummern oder privaten Details von Eigentümern/Anwohnern** ein – Straße/Ort und Art des Objekts reichen aus.
+        > **Hinweis zum Datenschutz:** Diese Meldung ist **öffentlich einsehbar**. Bitte trage **keine Namen, Telefonnummern oder privaten Details von Eigentümern/Anwohnern** ein – Gemeinde/Ortsteil, Straße und Art des Objekts reichen aus.
 
   - type: dropdown
     id: category
@@ -34,11 +34,11 @@ body:
   - type: dropdown
     id: municipality
     attributes:
-      label: "Gemeinde"
+      label: "Samtgemeinde / Gebiet"
       options:
-        - "Drage"
-        - "Marschacht"
-        - "Tespe"
+        - "Samtgemeinde Elbmarsch"
+        - "Samtgemeinde Bardowick"
+        - "Samtgemeinde Scharnebeck"
         - "Grenzbereich / unsicher"
     validations:
       required: true
@@ -46,9 +46,9 @@ body:
   - type: input
     id: location
     attributes:
-      label: "Adresse oder Lagebeschreibung"
-      description: "Ortsteil und Straße (ggf. Hausnummer) oder eine eindeutige Beschreibung (z. B. Kreuzung)."
-      placeholder: "z. B. Bütlingen, Musterstraße 12 oder gegenüber der Bushaltestelle"
+      label: "Gemeinde/Ortsteil und Adresse oder Lagebeschreibung"
+      description: "Bitte nenne die Mitgliedsgemeinde bzw. den Ortsteil und die Straße (ggf. Hausnummer) oder eine eindeutige Lagebeschreibung."
+      placeholder: "z. B. Bardowick, Musterstraße 12 oder Brietlingen, gegenüber der Bushaltestelle"
     validations:
       required: true
 
@@ -57,7 +57,7 @@ body:
     attributes:
       label: "Koordinaten (optional, aber sehr hilfreich)"
       description: "In Google Maps, Apple Karten oder OpenStreetMap per Rechtsklick/Gedrückthalten kopieren."
-      placeholder: "z. B. 53.4012, 10.4234"
+      placeholder: "z. B. 53.3012, 10.3934"
     validations:
       required: false
 
