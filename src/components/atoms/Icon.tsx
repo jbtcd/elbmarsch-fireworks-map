@@ -9,7 +9,9 @@ export type IconName =
   | "compass"
   | "shieldAlert"
   | "check"
-  | "clock";
+  | "clock"
+  | "externalLink"
+  | "messageSquarePlus";
 
 export interface IconProps {
   readonly name: IconName;
@@ -160,6 +162,40 @@ export function Icon({ name, className = "h-4 w-4" }: IconProps): JSX.Element {
         >
           <circle cx="12" cy="12" r="10" />
           <polyline points="12 6 12 12 16 14" />
+        </svg>
+      );
+    case "externalLink":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={className}
+          aria-hidden="true"
+        >
+          <path d="M15 3h6v6" />
+          <path d="M10 14 21 3" />
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+        </svg>
+      );
+    case "messageSquarePlus":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={className}
+          aria-hidden="true"
+        >
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          <path d="M12 7v6" />
+          <path d="M9 10h6" />
         </svg>
       );
   }

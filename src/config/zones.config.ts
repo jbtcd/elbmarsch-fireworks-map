@@ -1,4 +1,8 @@
-import type { ZoneCategoryConfig, ZoneCategoryId } from "@/types/zones";
+import type {
+  RadiusClassification,
+  ZoneCategoryConfig,
+  ZoneCategoryId,
+} from "@/types/zones";
 
 export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
   {
@@ -15,6 +19,9 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
       '["building:architecture"="half-timbered"]',
     ],
     defaultVisible: true,
+    radiusClassification: "municipal_notice",
+    radiusOrigin:
+      "Üblicher 200-m-Schutzabstand gemäß kommunalen Bekanntmachungen zu § 23 Abs. 1 1. SprengV wegen besonders hoher Brand- und Funkenfluggefahr.",
   },
   {
     id: "fuel_biogas",
@@ -31,6 +38,9 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
       '["man_made"="storage_tank"]',
     ],
     defaultVisible: true,
+    radiusClassification: "municipal_notice",
+    radiusOrigin:
+      "Üblicher 200-m-Schutzabstand gemäß kommunalen Bekanntmachungen rund um leicht entzündliche Kraftstoff-, Flüssiggas-, Öl- und Biogasanlagen.",
   },
   {
     id: "chemical_industrial",
@@ -48,6 +58,9 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
       '["man_made"="works"]["industrial"="chemical"]',
     ],
     defaultVisible: true,
+    radiusClassification: "precautionary_buffer",
+    radiusOrigin:
+      "Vorsorglicher Orientierungsabstand ab der äußeren Werksgrenze gefahrstoffsensibler Betriebe (keine behördlich vermessene Sonderverbotszone).",
   },
   {
     id: "sensitive_facilities",
@@ -62,6 +75,9 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
       '["amenity"~"^(hospital|kindergarten|nursing_home|social_facility)$"]',
     ],
     defaultVisible: true,
+    radiusClassification: "guideline_proximity",
+    radiusOrigin:
+      "Konfigurierbarer Richtwert zur Darstellung der gesetzlichen „unmittelbaren Nähe“ (§ 23 Abs. 1 1. SprengV), für die das Gesetz keine feste Meterzahl vorgibt.",
   },
   {
     id: "church",
@@ -74,6 +90,9 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
     legalBasis: "§ 23 Abs. 1 1. SprengV",
     osmQueries: ['["amenity"="place_of_worship"]'],
     defaultVisible: true,
+    radiusClassification: "guideline_proximity",
+    radiusOrigin:
+      "Konfigurierbarer Richtwert für „unmittelbare Nähe“ (§ 23 Abs. 1 1. SprengV) zum Schutz historischer und brandempfindlicher Kirchenbauten.",
   },
   {
     id: "agriculture",
@@ -89,6 +108,9 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
       '["landuse"="farmyard"]',
     ],
     defaultVisible: true,
+    radiusClassification: "guideline_proximity",
+    radiusOrigin:
+      "Konfigurierbarer Richtwert für „unmittelbare Nähe“ zum Schutz von Heu-/Strohlagern sowie von Nutz- und Weidetieren.",
   },
   {
     id: "green_roof",
@@ -104,6 +126,9 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
       '["roof:green"="yes"]',
     ],
     defaultVisible: true,
+    radiusClassification: "guideline_proximity",
+    radiusOrigin:
+      "Konfigurierbarer Richtwert für „unmittelbare Nähe“ bei begrünten Dächern mit im Winter oft trockener Vegetationsschicht.",
   },
   {
     id: "nature_reserve",
@@ -121,17 +146,21 @@ export const ZONE_CATEGORIES: readonly ZoneCategoryConfig[] = [
       '["natural"="wood"]',
     ],
     defaultVisible: true,
+    radiusClassification: "original_area",
+    radiusOrigin:
+      "Darstellung direkt anhand der in OpenStreetMap kartierten Schutzgebiets-, Elbufer- und Waldflächen ohne zusätzlichen Puffer.",
   },
 ] as const;
 
-export const ZONE_CATEGORY_BY_ID: Readonly<Record<ZoneCategoryId, ZoneCategoryConfig>> =
-  ZONE_CATEGORIES.reduce(
-    (acc, category) => ({
-      ...acc,
-      [category.id]: category,
-    }),
-    {} as Record<ZoneCategoryId, ZoneCategoryConfig>,
-  );
+export const ZONE_CATEGORY_BY_ID: Readonly<
+  Record<ZoneCategoryId, ZoneCategoryConfig>
+> = ZONE_CATEGORIES.reduce(
+  (acc, category) => ({
+    ...acc,
+    [category.id]: category,
+  }),
+  {} as Record<ZoneCategoryId, ZoneCategoryConfig>,
+);
 
 export function isZoneCategoryId(value: unknown): value is ZoneCategoryId {
   return typeof value === "string" && Object.hasOwn(ZONE_CATEGORY_BY_ID, value);
@@ -145,7 +174,25 @@ export function formatTooltipDistance(bufferMeters: number): string {
   return bufferMeters > 0 ? `${bufferMeters} m` : "Schutzfläche";
 }
 
+export function formatRadiusOriginDistance(bufferMeters: number): string {
+  return bufferMeters > 0 ? `${bufferMeters} m` : "Originalfläche (0 m)";
+}
+
+export const RADIUS_CLASSIFICATION_LABELS: Readonly<
+  Record<RadiusClassification, string>
+> = {
+  municipal_notice: "Bekanntmachung / fester Abstand",
+  guideline_proximity: "Richtwert „unmittelbare Nähe“",
+  precautionary_buffer: "Vorsorglicher Sicherheitsabstand",
+  original_area: "Originalfläche ohne Zusatzpuffer",
+} as const;
+
 export interface GeneralRuleItem {
+  readonly title: string;
+  readonly description: string;
+}
+
+export interface RadiusMethodologyItem {
   readonly title: string;
   readonly description: string;
 }
@@ -154,7 +201,9 @@ export const GERMAN_UI_COPY = {
   siteTitle: "Feuerwerksverbotszonen Samtgemeinde Elbmarsch",
   siteSubtitle: "Drage · Marschacht · Tespe",
   metaDescription:
-    "Interaktive Orientierungskarte der Feuerwerksverbotszonen (Kategorie F2) in der Samtgemeinde Elbmarsch (Drage, Marschacht und Tespe) auf Basis von OpenStreetMap.",
+    "Private, interaktive Orientierungskarte der Feuerwerksverbotszonen (Kategorie F2) in der Samtgemeinde Elbmarsch (Drage, Marschacht und Tespe) auf Basis von OpenStreetMap.",
+  privateProjectShortNote:
+    "Privates Projekt – keine offizielle Karte der SG Elbmarsch",
   legendTitle: "Legende",
   legendShowAll: "Alle einblenden",
   legendHideAll: "Alle ausblenden",
@@ -167,6 +216,12 @@ export const GERMAN_UI_COPY = {
   tooltipHeaderMultiple: "Mehrere Verbotsgründe aktiv",
   bottomSheetCloseLabel: "Schließen",
   modalTitle: "Hinweise & Regeln zum Feuerwerk",
+  modalTabGeneral: "Allgemein & Regeln",
+  modalTabRadii: "Herkunft der Radien",
+  modalTabListAriaLabel: "Abschnitte im Hinweisdialog",
+  privateProjectHeading: "Privates Projekt – kein offizielles Angebot",
+  privateProjectText:
+    "Diese Karte ist ein privates, nicht-kommerzielles Informationsprojekt. Es besteht keinerlei Verbindung, Beauftragung oder Freigabe durch die Samtgemeinde Elbmarsch oder die Mitgliedsgemeinden Drage, Marschacht und Tespe. Rechtsverbindliche Auskünfte erteilen ausschließlich die amtlichen Bekanntmachungen sowie das Ordnungsamt der Samtgemeinde Elbmarsch.",
   modalRulesHeading: "Allgemeine Vorschriften (Kategorie F2)",
   modalDataHeading: "Datenstand & Quelle",
   modalDataUpdatedPrefix: "Letzte Aktualisierung der OSM-Geodaten:",
@@ -176,6 +231,41 @@ export const GERMAN_UI_COPY = {
     "Unverbindliche Orientierungskarte auf Basis von OpenStreetMap – kein Anspruch auf Vollständigkeit, insbesondere bei privaten Reetdächern, Fachwerkhäusern oder Gastanks.",
   modalPrecautionaryNote:
     "Als „Richtwert / vorsorglicher Sicherheitsabstand“ ausgewiesene Bereiche (etwa rund um Chemie- und gefahrstoffsensible Industrieanlagen) stellen vorsorgliche Orientierungsabstände nach § 23 Abs. 1 1. SprengV dar und keine behördlich vermessenen Sonderverbotszonen.",
+  feedbackHeading: "Fehlende oder falsche Fläche aufgefallen?",
+  feedbackDescription:
+    "Fehlende Reetdächer, Gastanks, Ställe oder veraltete Einträge können über GitHub gemeldet werden (kostenloses GitHub-Konto erforderlich). Bitte veröffentlichen Sie dabei keine personenbezogenen Daten wie Namen oder Telefonnummern von Eigentümern oder Anwohnern.",
+  feedbackCompactText:
+    "Fehlende oder fehlerhafte Zone entdeckt? Jetzt auf GitHub melden",
+  feedbackButtonLabel: "Fläche auf GitHub melden",
+  radiiIntroHeading: "Wie kommen die dargestellten Abstände zustande?",
+  radiiIntroLead:
+    "Die auf dieser Karte gezeigten Radien und Flächen setzen sich aus vier Kategorietypen zusammen:",
+  radiiMethodologyItems: [
+    {
+      title: "1. Explizite Abstandsangaben (200 m)",
+      description:
+        "Abstände, die in kommunalen Bekanntmachungen zur 1. SprengV für die Samtgemeinde Elbmarsch regelmäßig konkret genannt werden (z. B. rund um Reetdach- und Fachwerkhäuser sowie Tankstellen, Gas-/Öltanks und Biogasanlagen).",
+    },
+    {
+      title: "2. Konfigurierbare Richtwerte für „unmittelbare Nähe“",
+      description:
+        "Da § 23 Abs. 1 1. SprengV für viele geschützte Einrichtungen (z. B. Kirchen, Krankenhäuser, Kinder- und Altersheime, landwirtschaftliche Scheunen/Ställe oder Gründächer) keine feste Meterzahl nennt, nutzt diese Karte nachvollziehbare, zentral konfigurierbare Orientierungsradien.",
+    },
+    {
+      title: "3. Vorsorglicher Sicherheitsabstand (z. B. Chemie-/Industrieanlagen)",
+      description:
+        "Vorsorglicher Orientierungspuffer rund um besonders brand- und gefahrstoffsensible Produktions- und Lagerstandorte. Dies stellt keine behördlich vermessene Verbotszone und keine Aussage über eine bestimmte Einstufung nach Störfall-Verordnung (Seveso) dar.",
+    },
+    {
+      title: "4. Originalfläche ohne zusätzlichen Puffer (0 m)",
+      description:
+        "Naturschutzgebiete, geschützte Elbuferbereiche und Waldflächen werden direkt anhand ihrer kartierten Flächengrenzen ohne zusätzlichen Außenpuffer dargestellt.",
+    },
+  ] satisfies readonly RadiusMethodologyItem[],
+  radiiCategoriesHeading: "Übersicht aller Kategorien & Radien",
+  radiiProvenanceHeading: "Datenherkunft & Grenzen der Darstellung",
+  radiiProvenanceText:
+    "Alle Geometrien werden zur Bauzeit automatisiert aus OpenStreetMap (über die Overpass API) abgerufen, mithilfe von Turf.js gepuffert und zusammengeführt sowie bei Bedarf durch manuell gepflegte Einträge ergänzt. Da OpenStreetMap ein Gemeinschaftsprojekt ist, können insbesondere private Flüssiggastanks, neu eingedeckte Reetdächer oder bauliche Änderungen fehlen oder veraltet sein.",
   modalCloseButton: "Verstanden",
   generalRules: [
     {

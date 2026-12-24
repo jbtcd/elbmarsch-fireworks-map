@@ -78,6 +78,10 @@ export function CategoryLegend({
               />
             ))}
           </div>
+
+          <p className="mt-1.5 border-t border-slate-100 px-2 pt-1.5 text-[10px] leading-snug font-medium text-slate-400">
+            {GERMAN_UI_COPY.privateProjectShortNote}
+          </p>
         </div>
       )}
     </aside>

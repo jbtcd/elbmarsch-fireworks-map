@@ -19,6 +19,12 @@ export const ZONE_CATEGORY_IDS = [
 
 export type ZoneCategoryId = (typeof ZONE_CATEGORY_IDS)[number];
 
+export type RadiusClassification =
+  | "municipal_notice"
+  | "guideline_proximity"
+  | "precautionary_buffer"
+  | "original_area";
+
 export interface ZoneCategoryConfig {
   readonly id: ZoneCategoryId;
   readonly label: string;
@@ -29,6 +35,8 @@ export interface ZoneCategoryConfig {
   readonly legalBasis: string;
   readonly osmQueries: readonly string[];
   readonly defaultVisible: boolean;
+  readonly radiusClassification?: RadiusClassification;
+  readonly radiusOrigin?: string;
 }
 
 export type ZoneFeatureProperties = {
