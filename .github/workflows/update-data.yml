@@ -21,8 +21,140 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  fetch-extracts:
+    name: Fetch Geofabrik Extracts (Sequential IPv4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository (SHA-256)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::${AUTH_HEADER}"
+
+          TARGET_REF="${GITHUB_REF:-refs/heads/main}"
+          REMOTE_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+
+          if [ -d .git ]; then
+            CURRENT_FORMAT="$(git rev-parse --show-object-format 2>/dev/null || true)"
+            if [ "${CURRENT_FORMAT}" != "sha256" ]; then
+              rm -rf .git
+            fi
+          fi
+
+          if [ ! -d .git ]; then
+            git init --object-format=sha256
+          fi
+
+          if git remote get-url origin >/dev/null 2>&1; then
+            git remote set-url origin "${REMOTE_URL}"
+          else
+            git remote add origin "${REMOTE_URL}"
+          fi
+
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            fetch --no-tags --depth=1 origin "${TARGET_REF}"
+          git checkout --detach --force FETCH_HEAD
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Download Geofabrik extracts sequentially (curl -4)
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          UA="elbmarsch-fireworks-map/1.0 (+https://github.com/${GITHUB_REPOSITORY})"
+          CACHE_DIR=".cache/geofabrik"
+          mkdir -p "${CACHE_DIR}"
+
+          EXTRACTS_TSV="$(bun -e 'import { GEOFABRIK_EXTRACTS } from "./src/config/data-source.config"; for (const e of GEOFABRIK_EXTRACTS) { console.log([e.id, e.filename, e.url, e.md5Url].join("\t")); }')"
+
+          if [ -z "${EXTRACTS_TSV}" ]; then
+            echo "::error::No Geofabrik extracts resolved from src/config/data-source.config.ts"
+            exit 1
+          fi
+
+          IDX=0
+          while IFS=$'\t' read -r ID FILENAME URL MD5_URL; do
+            [ -n "${ID}" ] || continue
+
+            if [ "${IDX}" -gt 0 ]; then
+              echo "Pausing 5s before next extract to be polite to Geofabrik…"
+              sleep 5
+            fi
+            IDX=$((IDX + 1))
+
+            TARGET="${CACHE_DIR}/${FILENAME}"
+            TMP_PATH="${TARGET}.tmp"
+            MD5_PATH="${TARGET}.md5"
+
+            echo "[fetch]   ${ID} : ${URL}"
+            if ! curl -4 --fail --location --show-error \
+              --retry 5 --retry-all-errors --retry-delay 15 \
+              --connect-timeout 20 \
+              -A "${UA}" \
+              -o "${TMP_PATH}" \
+              "${URL}"; then
+              rm -f "${TMP_PATH}" "${MD5_PATH}"
+              echo "::error::Failed to download ${ID} (${URL}) via curl -4 after retries. download.geofabrik.de may be temporarily unreachable or rate-limiting this GitHub Actions runner IP range."
+              exit 1
+            fi
+
+            if [ -n "${MD5_URL}" ]; then
+              if ! curl -4 --fail --location --show-error \
+                --retry 5 --retry-all-errors --retry-delay 15 \
+                --connect-timeout 20 \
+                -A "${UA}" \
+                -o "${MD5_PATH}" \
+                "${MD5_URL}"; then
+                rm -f "${TMP_PATH}" "${MD5_PATH}"
+                echo "::error::Failed to download MD5 checksum for ${ID} (${MD5_URL})."
+                exit 1
+              fi
+
+              EXPECTED_MD5="$(awk 'NR==1 {print $1}' "${MD5_PATH}")"
+              if [ -z "${EXPECTED_MD5}" ]; then
+                rm -f "${TMP_PATH}" "${MD5_PATH}"
+                echo "::error::Empty MD5 checksum response for ${ID} (${MD5_URL})."
+                exit 1
+              fi
+
+              printf '%s  %s\n' "${EXPECTED_MD5}" "${TMP_PATH}" | md5sum -c -
+              rm -f "${MD5_PATH}"
+            fi
+
+            mv -f "${TMP_PATH}" "${TARGET}"
+            if [ ! -s "${TARGET}" ]; then
+              echo "::error::Downloaded extract is empty: ${TARGET}"
+              exit 1
+            fi
+          done <<< "${EXTRACTS_TSV}"
+
+          ls -lh "${CACHE_DIR}"
+
+      - name: Upload Geofabrik extracts artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: geofabrik-extracts
+          path: .cache/geofabrik/*.osm.pbf
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
   build-state:
     name: Build State Shard (${{ matrix.state }})
+    needs: fetch-extracts
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -84,10 +216,18 @@ jobs:
           sudo apt-get install -y --no-install-recommends osmium-tool
           osmium --version
 
+      - name: Download Geofabrik extracts
+        uses: actions/download-artifact@v4
+        with:
+          name: geofabrik-extracts
+          path: .cache/geofabrik
+
       # Intentionally do NOT cache multi-hundred-MB daily-changing Geofabrik
-      # `.osm.pbf` extracts in `actions/cache`. Passing `--cleanup-pbf` deletes
-      # the raw PBF files right after `osmium extract` clips the state bbox so
-      # disk usage stays safely below the ~14 GB GitHub-hosted runner SSD cap.
+      # `.osm.pbf` extracts in `actions/cache`. Extracts are downloaded once
+      # sequentially in `fetch-extracts`, passed via a temporary uncompressed
+      # workflow artifact, and consumed with `--offline` + `--cleanup-pbf` so
+      # raw PBF files are deleted right after `osmium extract` clips the state
+      # bbox (staying safely below the ~14 GB GitHub-hosted runner SSD cap).
       #
       # Future border-buffer note: if neighboring DE/NL/DK extracts (e.g.
       # Mecklenburg-Vorpommern, Brandenburg, Sachsen-Anhalt, Hessen, NRW,
@@ -99,7 +239,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bun run build:data -- --state=${{ matrix.state }} --no-merge --cleanup-pbf
+          bun run build:data -- --state=${{ matrix.state }} --no-merge --cleanup-pbf --offline
           df -h .
 
       - name: Upload state shard artifact (${{ matrix.state }})
