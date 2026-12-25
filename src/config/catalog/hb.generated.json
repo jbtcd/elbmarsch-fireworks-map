@@ -1,0 +1,39 @@
+{
+  "stateId": "hb",
+  "stateName": "Freie Hansestadt Bremen",
+  "arsPrefix": "04",
+  "osmExtractFilename": "niedersachsen-latest.osm.pbf",
+  "osmTimestamp": "2026-12-23T21:21:27Z",
+  "districtCount": 2,
+  "regionCount": 2,
+  "regions": [
+    {
+      "id": "bremen",
+      "stateId": "hb",
+      "districtId": "bremen",
+      "districtKind": "kreisfreie_stadt",
+      "districtName": "Stadt Bremen",
+      "districtShortLabel": "Bremen",
+      "kind": "kreisfreie_stadt",
+      "name": "Stadt Bremen",
+      "shortLabel": "Bremen",
+      "osmRelationId": 62559,
+      "osmAdminLevel": "6",
+      "ars": "040110000000"
+    },
+    {
+      "id": "bremerhaven",
+      "stateId": "hb",
+      "districtId": "bremerhaven",
+      "districtKind": "kreisfreie_stadt",
+      "districtName": "Stadt Bremerhaven",
+      "districtShortLabel": "Bremerhaven",
+      "kind": "kreisfreie_stadt",
+      "name": "Stadt Bremerhaven",
+      "shortLabel": "Bremerhaven",
+      "osmRelationId": 62658,
+      "osmAdminLevel": "6",
+      "ars": "040120000000"
+    }
+  ]
+}

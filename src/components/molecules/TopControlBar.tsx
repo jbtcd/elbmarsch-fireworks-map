@@ -2,23 +2,29 @@ import type { JSX } from "react";
 import { ActionButton } from "@/components/atoms/ActionButton";
 import { Icon } from "@/components/atoms/Icon";
 import {
+  type AddressSearchHit,
   type RegionFocusTarget,
   RegionQuickJump,
 } from "@/components/molecules/RegionQuickJump";
-import { GERMAN_UI_COPY } from "@/config/zones.config";
+import { GERMAN_UI_COPY } from "@/config/rules.config";
+import type { RegionsIndex } from "@/types/zones";
 
 export interface TopControlBarProps {
+  readonly regionsIndex: RegionsIndex | null;
   readonly onOpenInfo: () => void;
   readonly onResetView: () => void;
   readonly activeRegionTarget: RegionFocusTarget;
   readonly onSelectRegionTarget: (target: RegionFocusTarget) => void;
+  readonly onSelectAddress: (hit: AddressSearchHit) => void;
 }
 
 export function TopControlBar({
+  regionsIndex,
   onOpenInfo,
   onResetView,
   activeRegionTarget,
   onSelectRegionTarget,
+  onSelectAddress,
 }: TopControlBarProps): JSX.Element {
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col gap-2 p-3 sm:p-4">
@@ -32,7 +38,7 @@ export function TopControlBar({
               {GERMAN_UI_COPY.siteTitle}
             </h1>
             <p className="truncate text-[11px] leading-tight font-medium text-slate-500">
-              {GERMAN_UI_COPY.siteSubtitle}
+              {regionsIndex?.coverageSummary ?? GERMAN_UI_COPY.siteSubtitle}
             </p>
           </div>
         </div>
@@ -61,8 +67,10 @@ export function TopControlBar({
 
       <div className="flex">
         <RegionQuickJump
+          regionsIndex={regionsIndex}
           activeTarget={activeRegionTarget}
           onSelectTarget={onSelectRegionTarget}
+          onSelectAddress={onSelectAddress}
         />
       </div>
     </header>

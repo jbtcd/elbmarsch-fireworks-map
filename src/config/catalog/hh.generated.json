@@ -1,0 +1,102 @@
+{
+  "stateId": "hh",
+  "stateName": "Freie und Hansestadt Hamburg",
+  "arsPrefix": "02",
+  "osmExtractFilename": "hamburg-latest.osm.pbf",
+  "osmTimestamp": "2026-12-23T21:21:27Z",
+  "districtCount": 1,
+  "regionCount": 7,
+  "regions": [
+    {
+      "id": "altona",
+      "stateId": "hh",
+      "districtId": "hamburg",
+      "districtKind": "stadtstaat",
+      "districtName": "Freie und Hansestadt Hamburg",
+      "districtShortLabel": "Hamburg",
+      "kind": "bezirk",
+      "name": "Bezirk Altona",
+      "shortLabel": "Altona",
+      "osmRelationId": 30223,
+      "osmAdminLevel": "9"
+    },
+    {
+      "id": "bergedorf",
+      "stateId": "hh",
+      "districtId": "hamburg",
+      "districtKind": "stadtstaat",
+      "districtName": "Freie und Hansestadt Hamburg",
+      "districtShortLabel": "Hamburg",
+      "kind": "bezirk",
+      "name": "Bezirk Bergedorf",
+      "shortLabel": "Bergedorf",
+      "osmRelationId": 28936,
+      "osmAdminLevel": "9"
+    },
+    {
+      "id": "eimsbuettel",
+      "stateId": "hh",
+      "districtId": "hamburg",
+      "districtKind": "stadtstaat",
+      "districtName": "Freie und Hansestadt Hamburg",
+      "districtShortLabel": "Hamburg",
+      "kind": "bezirk",
+      "name": "Bezirk Eimsbüttel",
+      "shortLabel": "Eimsbüttel",
+      "osmRelationId": 30243,
+      "osmAdminLevel": "9"
+    },
+    {
+      "id": "hamburg_mitte",
+      "stateId": "hh",
+      "districtId": "hamburg",
+      "districtKind": "stadtstaat",
+      "districtName": "Freie und Hansestadt Hamburg",
+      "districtShortLabel": "Hamburg",
+      "kind": "bezirk",
+      "name": "Bezirk Hamburg-Mitte",
+      "shortLabel": "Hamburg-Mitte",
+      "osmRelationId": 28971,
+      "osmAdminLevel": "9"
+    },
+    {
+      "id": "hamburg_nord",
+      "stateId": "hh",
+      "districtId": "hamburg",
+      "districtKind": "stadtstaat",
+      "districtName": "Freie und Hansestadt Hamburg",
+      "districtShortLabel": "Hamburg",
+      "kind": "bezirk",
+      "name": "Bezirk Hamburg-Nord",
+      "shortLabel": "Hamburg-Nord",
+      "osmRelationId": 30352,
+      "osmAdminLevel": "9"
+    },
+    {
+      "id": "harburg_hh",
+      "stateId": "hh",
+      "districtId": "hamburg",
+      "districtKind": "stadtstaat",
+      "districtName": "Freie und Hansestadt Hamburg",
+      "districtShortLabel": "Hamburg",
+      "kind": "bezirk",
+      "name": "Bezirk Harburg",
+      "shortLabel": "Harburg",
+      "osmRelationId": 28964,
+      "osmAdminLevel": "9"
+    },
+    {
+      "id": "wandsbek",
+      "stateId": "hh",
+      "districtId": "hamburg",
+      "districtKind": "stadtstaat",
+      "districtName": "Freie und Hansestadt Hamburg",
+      "districtShortLabel": "Hamburg",
+      "kind": "bezirk",
+      "name": "Bezirk Wandsbek",
+      "shortLabel": "Wandsbek",
+      "osmRelationId": 30353,
+      "osmAdminLevel": "9"
+    }
+  ]
+}

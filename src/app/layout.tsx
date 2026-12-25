@@ -5,16 +5,17 @@ import { withBasePath } from "@/lib/base-path";
 import "./globals.css";
 
 const PAGE_TITLE =
-  "Feuerwerksverbotszonen – Elbmarsch, Bardowick & Scharnebeck";
+  "Feuerwerksverbotszonen – Norddeutschland (NI, SH, HH & HB)";
 const PAGE_DESCRIPTION =
-  "Interaktive Orientierungskarte der Feuerwerksverbotszonen (Kategorie F2) in den Samtgemeinden Elbmarsch, Bardowick und Scharnebeck. Privates Projekt auf Basis von OpenStreetMap.";
+  "Interaktive Orientierungskarte der Feuerwerksverbotszonen (Kategorie F2) für Niedersachsen, Schleswig-Holstein, Hamburg und Bremen. Privates Projekt auf Basis von OpenStreetMap.";
 const SOCIAL_DESCRIPTION =
-  "Wo ist Feuerwerk (Kat. F2) in den Samtgemeinden Elbmarsch, Bardowick und Scharnebeck verboten? Unverbindliche Orientierungskarte mit Abständen & Gründen.";
+  "Wo ist Feuerwerk (Kat. F2) in Niedersachsen, Schleswig-Holstein, Hamburg & Bremen verboten? Unverbindliche Orientierungskarte mit Abständen & Gründen.";
 
 export const metadata: Metadata = {
   title: PAGE_TITLE,
   description: PAGE_DESCRIPTION,
-  applicationName: "Feuerwerksverbotszonen Elbmarsch · Bardowick · Scharnebeck",
+  applicationName:
+    "Feuerwerksverbotszonen – Norddeutschland (NI, SH, HH & HB)",
   alternates: {
     canonical: `${SITE_CONFIG.siteUrl}/`,
   },
@@ -49,8 +50,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "de_DE",
-    siteName:
-      "Feuerwerksverbotszonen – Samtgemeinden Elbmarsch, Bardowick & Scharnebeck",
+    siteName: PAGE_TITLE,
     title: PAGE_TITLE,
     description: SOCIAL_DESCRIPTION,
     url: `${SITE_CONFIG.siteUrl}/`,

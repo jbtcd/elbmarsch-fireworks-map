@@ -1,12 +1,15 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { FeatureCollection, Polygon } from "geojson";
+import type { FeatureCollection, Point, Polygon } from "geojson";
 import maplibregl, {
   type ExpressionSpecification,
   type FilterSpecification,
+  type GeoJSONSource,
+  type IControl,
   type LngLatBoundsLike,
 } from "maplibre-gl";
+import { Protocol } from "pmtiles";
 import {
   type JSX,
   type Ref,
@@ -16,54 +19,108 @@ import {
   useRef,
   useState,
 } from "react";
-import type { RegionFocusTarget } from "@/components/molecules/RegionQuickJump";
+import { createPortal } from "react-dom";
+import { Icon } from "@/components/atoms/Icon";
+import { MapControlsStack } from "@/components/molecules/MapControlsStack";
 import type { HoverTooltipState } from "@/components/organisms/HoverZoneTooltip";
 import type { TappedZoneState } from "@/components/organisms/MobileZoneSheet";
 import { MAP_CONFIG } from "@/config/map.config";
-import { GERMAN_UI_COPY, ZONE_CATEGORIES } from "@/config/zones.config";
-import { withBasePath } from "@/lib/base-path";
+import {
+  DEFAULT_ZONE_CATEGORIES,
+  GERMAN_UI_COPY,
+  getRegionById,
+  isRegionId,
+  type RegionId,
+  type ZoneCategoryId,
+} from "@/config/rules.config";
+import { toAbsoluteBrowserUrl, withDataBaseUrl } from "@/config/site.config";
 import {
   type BoundingBox2D,
-  computeBoundaryBbox,
-  computeMaxBounds,
-  computeRegionBbox,
-  isCoordinateInsideBoundary,
-  resolveActiveCategories,
-  resolveRegionAtCoordinate,
+  createUserAccuracyCircle,
+  expandBboxByKm,
+  isCoordinateInsideAnyRegionBbox,
+  type RegionFocusTarget,
+  resolveActiveRulesFromRenderedFeatures,
+  resolveFocusTargetBbox,
 } from "@/lib/geo-queries";
-import type {
-  BoundaryFeatureCollection,
-  RegionFeatureCollection,
-  ZoneCategoryId,
-  ZoneFeatureCollection,
-} from "@/types/zones";
+import type { GeodataMeta, RegionsIndex } from "@/types/zones";
 
 export interface FireworksMapHandle {
   readonly resetView: () => void;
   readonly focusRegion: (target: RegionFocusTarget) => void;
+  readonly flyToCoordinate: (lng: number, lat: number, zoom?: number) => void;
 }
 
 export interface FireworksMapProps {
   readonly visibleCategoryIds: ReadonlySet<ZoneCategoryId>;
   readonly onHoverChange: (state: HoverTooltipState | null) => void;
   readonly onTapZone: (state: TappedZoneState | null) => void;
+  readonly onMetaLoaded?: (meta: GeodataMeta) => void;
+  readonly onRegionsIndexLoaded?: (index: RegionsIndex) => void;
+  readonly onActiveRegionChange?: (regionId: RegionId | null) => void;
   readonly mapRef?: Ref<FireworksMapHandle>;
 }
 
-const ZONES_SOURCE_ID = "zones-source";
+const ADMIN_SOURCE_ID = "admin-pmtiles-source";
+const ZONES_SOURCE_ID = "zones-pmtiles-source";
+
+const REGIONS_HIT_LAYER_ID = "regions-hit-layer";
 const ZONES_FILL_LAYER_ID = "zones-fill";
 const ZONES_OUTLINE_LAYER_ID = "zones-outline";
-const REGIONS_SOURCE_ID = "regions-source";
-const REGIONS_DIVIDER_LAYER_ID = "regions-divider-line";
-const MASK_SOURCE_ID = "mask-source";
+const REGION_BORDERS_LAYER_ID = "region-borders-line";
+const DISTRICT_BORDERS_HALO_LAYER_ID = "district-borders-halo";
+const DISTRICT_BORDERS_LINE_LAYER_ID = "district-borders-line";
+const STATE_BORDERS_HALO_LAYER_ID = "state-borders-halo";
+const STATE_BORDERS_LINE_LAYER_ID = "state-borders-line";
 const MASK_FILL_LAYER_ID = "mask-fill";
-const BOUNDARY_SOURCE_ID = "boundary-source";
 const BOUNDARY_HALO_LAYER_ID = "boundary-halo";
 const BOUNDARY_LINE_LAYER_ID = "boundary-line";
 
+const USER_ACCURACY_SOURCE_ID = "user-location-accuracy-source";
+const USER_ACCURACY_FILL_LAYER_ID = "user-location-accuracy-fill";
+const USER_ACCURACY_OUTLINE_LAYER_ID = "user-location-accuracy-outline";
+const USER_POINT_SOURCE_ID = "user-location-point-source";
+const USER_POINT_HALO_LAYER_ID = "user-location-point-halo";
+const USER_POINT_DOT_LAYER_ID = "user-location-point-dot";
+
+const EMPTY_POLYGON_COLLECTION: FeatureCollection<Polygon> = {
+  type: "FeatureCollection",
+  features: [],
+};
+
+const EMPTY_POINT_COLLECTION: FeatureCollection<Point> = {
+  type: "FeatureCollection",
+  features: [],
+};
+
+interface LocateNoticeState {
+  readonly tone: "info" | "error";
+  readonly message: string;
+}
+
+// Module-level ref-counted PMTiles protocol registration safe under React Strict Mode
+let sharedPmTilesProtocol: Protocol | null = null;
+let protocolMountCount = 0;
+
+function retainPmTilesProtocol(): void {
+  if (!sharedPmTilesProtocol) {
+    sharedPmTilesProtocol = new Protocol();
+    maplibregl.addProtocol("pmtiles", sharedPmTilesProtocol.tile);
+  }
+  protocolMountCount += 1;
+}
+
+function releasePmTilesProtocol(): void {
+  protocolMountCount = Math.max(0, protocolMountCount - 1);
+  if (protocolMountCount === 0 && sharedPmTilesProtocol) {
+    maplibregl.removeProtocol("pmtiles");
+    sharedPmTilesProtocol = null;
+  }
+}
+
 function buildCategoryColorExpression(): ExpressionSpecification {
   const args: unknown[] = ["match", ["get", "categoryId"]];
-  for (const category of ZONE_CATEGORIES) {
+  for (const category of DEFAULT_ZONE_CATEGORIES) {
     args.push(category.id, category.color);
   }
   args.push("#dc2626");
@@ -72,7 +129,7 @@ function buildCategoryColorExpression(): ExpressionSpecification {
 
 function buildCategoryOpacityExpression(): ExpressionSpecification {
   const args: unknown[] = ["match", ["get", "categoryId"]];
-  for (const category of ZONE_CATEGORIES) {
+  for (const category of DEFAULT_ZONE_CATEGORIES) {
     args.push(category.id, category.fillOpacity);
   }
   args.push(0.3);
@@ -81,8 +138,8 @@ function buildCategoryOpacityExpression(): ExpressionSpecification {
 
 function buildCategorySortKeyExpression(): ExpressionSpecification {
   const args: unknown[] = ["match", ["get", "categoryId"]];
-  const total = ZONE_CATEGORIES.length;
-  ZONE_CATEGORIES.forEach((category, index) => {
+  const total = DEFAULT_ZONE_CATEGORIES.length;
+  DEFAULT_ZONE_CATEGORIES.forEach((category, index) => {
     args.push(category.id, total - index);
   });
   args.push(0);
@@ -102,24 +159,101 @@ function toBoundsLike(bboxTuple: BoundingBox2D): LngLatBoundsLike {
   ];
 }
 
+function mapGeolocationErrorToGermanMessage(
+  error: GeolocationPositionError,
+): string {
+  switch (error.code) {
+    case error.PERMISSION_DENIED:
+      return GERMAN_UI_COPY.locateErrorPermissionDenied;
+    case error.POSITION_UNAVAILABLE:
+      return GERMAN_UI_COPY.locateErrorPositionUnavailable;
+    case error.TIMEOUT:
+      return GERMAN_UI_COPY.locateErrorTimeout;
+    default:
+      return GERMAN_UI_COPY.locateErrorGeneric;
+  }
+}
+
+function resolveRegionNameFromHitFeatures(
+  regionHits: readonly { readonly properties?: Record<string, unknown> | null }[],
+  regionsIndex: RegionsIndex | null,
+): { readonly regionId: RegionId; readonly name: string } | null {
+  for (const feature of regionHits) {
+    const candidate = feature.properties?.regionId;
+    if (isRegionId(candidate)) {
+      const fromIndex = regionsIndex?.regions.find((r) => r.id === candidate);
+      return {
+        regionId: candidate,
+        name: fromIndex?.name ?? getRegionById(candidate).name,
+      };
+    }
+  }
+  return null;
+}
+
 export function FireworksMap({
   visibleCategoryIds,
   onHoverChange,
   onTapZone,
+  onMetaLoaded,
+  onRegionsIndexLoaded,
+  onActiveRegionChange,
   mapRef,
 }: FireworksMapProps): JSX.Element {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<maplibregl.Map | null>(null);
-  const boundaryDataRef = useRef<BoundaryFeatureCollection | null>(null);
-  const regionsDataRef = useRef<RegionFeatureCollection | null>(null);
-  const boundaryBboxRef = useRef<BoundingBox2D | null>(null);
+  const regionsIndexRef = useRef<RegionsIndex | null>(null);
   const layersReadyRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const initialVisibleRef =
     useRef<ReadonlySet<ZoneCategoryId>>(visibleCategoryIds);
   initialVisibleRef.current = visibleCategoryIds;
 
+  const onMetaLoadedRef = useRef(onMetaLoaded);
+  onMetaLoadedRef.current = onMetaLoaded;
+
+  const onRegionsIndexLoadedRef = useRef(onRegionsIndexLoaded);
+  onRegionsIndexLoadedRef.current = onRegionsIndexLoaded;
+
+  const onActiveRegionChangeRef = useRef(onActiveRegionChange);
+  onActiveRegionChangeRef.current = onActiveRegionChange;
+
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [controlsPortalHost, setControlsPortalHost] =
+    useState<HTMLDivElement | null>(null);
+  const [currentZoom, setCurrentZoom] = useState<number>(
+    MAP_CONFIG.initialZoom,
+  );
   const [loadError, setLoadError] = useState<boolean>(false);
+  const [isLocating, setIsLocating] = useState<boolean>(false);
+  const [hasActiveLocation, setHasActiveLocation] = useState<boolean>(false);
+  const [locateNotice, setLocateNotice] = useState<LocateNoticeState | null>(
+    null,
+  );
+
+  const showLocateNotice = useCallback((notice: LocateNoticeState): void => {
+    if (noticeTimerRef.current !== null) {
+      clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    setLocateNotice(notice);
+    noticeTimerRef.current = setTimeout(() => {
+      if (isMountedRef.current) {
+        setLocateNotice(null);
+      }
+      noticeTimerRef.current = null;
+    }, 9_000);
+  }, []);
+
+  const dismissLocateNotice = useCallback((): void => {
+    if (noticeTimerRef.current !== null) {
+      clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    setLocateNotice(null);
+  }, []);
 
   const fitToBbox = useCallback(
     (bboxTuple: BoundingBox2D, animate: boolean): void => {
@@ -138,7 +272,7 @@ export function FireworksMap({
 
       map.fitBounds(toBoundsLike(bboxTuple), {
         padding: {
-          top: Math.max(96, padY),
+          top: Math.max(104, padY),
           bottom: Math.max(56, padY),
           left: Math.max(24, padX),
           right: Math.max(24, padX),
@@ -149,39 +283,200 @@ export function FireworksMap({
     [],
   );
 
-  const focusRegion = useCallback(
-    (target: RegionFocusTarget, animate = true): void => {
-      if (target === "all") {
-        if (boundaryBboxRef.current) {
-          fitToBbox(boundaryBboxRef.current, animate);
-        }
+  const updateUserLocationOverlay = useCallback(
+    (lng: number, lat: number, accuracyMeters: number): void => {
+      const map = mapInstanceRef.current;
+      if (!map || !layersReadyRef.current) {
         return;
       }
 
-      const regionBbox = computeRegionBbox(regionsDataRef.current, target);
-      if (regionBbox) {
-        fitToBbox(regionBbox, animate);
+      const accuracySource = map.getSource(USER_ACCURACY_SOURCE_ID) as
+        | GeoJSONSource
+        | undefined;
+      const pointSource = map.getSource(USER_POINT_SOURCE_ID) as
+        | GeoJSONSource
+        | undefined;
+
+      if (accuracySource) {
+        const circleFeature = createUserAccuracyCircle(
+          [lng, lat],
+          accuracyMeters,
+        );
+        accuracySource.setData({
+          type: "FeatureCollection",
+          features: [circleFeature],
+        });
+      }
+
+      if (pointSource) {
+        pointSource.setData({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              properties: {},
+              geometry: {
+                type: "Point",
+                coordinates: [lng, lat],
+              },
+            },
+          ],
+        });
+      }
+    },
+    [],
+  );
+
+  const focusRegion = useCallback(
+    (target: RegionFocusTarget, animate = true): void => {
+      const bboxTuple = resolveFocusTargetBbox(target, regionsIndexRef.current);
+      if (bboxTuple) {
+        fitToBbox(bboxTuple, animate);
       }
     },
     [fitToBbox],
   );
+
+  const flyToCoordinate = useCallback(
+    (lng: number, lat: number, zoom = MAP_CONFIG.locateTargetZoom): void => {
+      const map = mapInstanceRef.current;
+      if (!map) {
+        return;
+      }
+      updateUserLocationOverlay(lng, lat, 35);
+      map.flyTo({
+        center: [lng, lat],
+        zoom: Math.min(MAP_CONFIG.locateMaxZoom, Math.max(map.getZoom(), zoom)),
+        duration: 800,
+      });
+    },
+    [updateUserLocationOverlay],
+  );
+
+  const handleZoomToZonesThreshold = useCallback((): void => {
+    const map = mapInstanceRef.current;
+    if (!map) {
+      return;
+    }
+    const center = map.getCenter();
+    map.easeTo({
+      center: [center.lng, center.lat],
+      zoom: Math.max(map.getZoom(), MAP_CONFIG.zonesLayerMinZoom + 0.15),
+      duration: 500,
+    });
+  }, []);
+
+  const handleZoomIn = useCallback((): void => {
+    mapInstanceRef.current?.zoomIn({ duration: 250 });
+  }, []);
+
+  const handleZoomOut = useCallback((): void => {
+    mapInstanceRef.current?.zoomOut({ duration: 250 });
+  }, []);
+
+  const handleLocateMe = useCallback((): void => {
+    if (isLocating) {
+      return;
+    }
+
+    dismissLocateNotice();
+
+    if (
+      typeof window === "undefined" ||
+      !window.isSecureContext ||
+      !("geolocation" in navigator)
+    ) {
+      showLocateNotice({
+        tone: "error",
+        message: GERMAN_UI_COPY.locateUnsupportedNotice,
+      });
+      return;
+    }
+
+    setIsLocating(true);
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        if (!isMountedRef.current) {
+          return;
+        }
+        setIsLocating(false);
+
+        const lng = position.coords.longitude;
+        const lat = position.coords.latitude;
+        const accuracy = position.coords.accuracy;
+
+        updateUserLocationOverlay(lng, lat, accuracy);
+        setHasActiveLocation(true);
+
+        const inside = isCoordinateInsideAnyRegionBbox(
+          [lng, lat],
+          regionsIndexRef.current,
+        );
+
+        if (!inside) {
+          showLocateNotice({
+            tone: "info",
+            message: GERMAN_UI_COPY.locateOutsideBoundsNotice,
+          });
+          return;
+        }
+
+        const map = mapInstanceRef.current;
+        if (map) {
+          const targetZoom = Math.min(
+            MAP_CONFIG.locateMaxZoom,
+            Math.max(map.getZoom(), MAP_CONFIG.locateTargetZoom),
+          );
+          map.flyTo({
+            center: [lng, lat],
+            zoom: targetZoom,
+            duration: 900,
+          });
+        }
+      },
+      (error) => {
+        if (!isMountedRef.current) {
+          return;
+        }
+        setIsLocating(false);
+        showLocateNotice({
+          tone: "error",
+          message: mapGeolocationErrorToGermanMessage(error),
+        });
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: MAP_CONFIG.locateTimeoutMs,
+        maximumAge: 30_000,
+      },
+    );
+  }, [
+    dismissLocateNotice,
+    isLocating,
+    showLocateNotice,
+    updateUserLocationOverlay,
+  ]);
 
   useImperativeHandle(
     mapRef,
     () => ({
       resetView: () => focusRegion("all", true),
       focusRegion: (target: RegionFocusTarget) => focusRegion(target, true),
+      flyToCoordinate,
     }),
-    [focusRegion],
+    [flyToCoordinate, focusRegion],
   );
 
   useEffect(() => {
+    isMountedRef.current = true;
     const container = containerRef.current;
     if (!container) {
       return;
     }
 
     let isCancelled = false;
+    retainPmTilesProtocol();
 
     const map = new maplibregl.Map({
       container,
@@ -196,34 +491,63 @@ export function FireworksMap({
       touchPitch: false,
     });
 
+    // Register AttributionControl first so our unified Locate + +/- stack sits
+    // directly above the compact `i` icon in MapLibre's bottom-right flex column.
     map.addControl(
       new maplibregl.AttributionControl({ compact: true }),
       "bottom-right",
     );
-    map.addControl(
-      new maplibregl.NavigationControl({ showCompass: false }),
-      "bottom-right",
-    );
+
+    const portalContainer = document.createElement("div");
+    portalContainer.className = "maplibregl-ctrl pointer-events-none";
+    const reactStackControl: IControl = {
+      onAdd: () => portalContainer,
+      onRemove: () => {
+        portalContainer.remove();
+      },
+    };
+
+    map.addControl(reactStackControl, "bottom-right");
+    setControlsPortalHost(portalContainer);
+
+    const syncCenterRegion = (): void => {
+      if (!layersReadyRef.current || !map.getLayer(REGIONS_HIT_LAYER_ID)) {
+        return;
+      }
+      const centerPt: [number, number] = [
+        container.clientWidth * 0.5,
+        container.clientHeight * 0.5,
+      ];
+      const hits = map.queryRenderedFeatures(centerPt, {
+        layers: [REGIONS_HIT_LAYER_ID],
+      });
+      const resolved = resolveRegionNameFromHitFeatures(
+        hits,
+        regionsIndexRef.current,
+      );
+      onActiveRegionChangeRef.current?.(resolved?.regionId ?? null);
+    };
+
+    const handleZoomSync = (): void => {
+      setCurrentZoom(map.getZoom());
+    };
+    map.on("zoom", handleZoomSync);
+    map.on("zoomend", handleZoomSync);
+    map.on("moveend", syncCenterRegion);
+    setCurrentZoom(map.getZoom());
 
     mapInstanceRef.current = map;
 
-    const geodataPromise = Promise.all([
-      fetch(withBasePath("/data/boundary.geojson")).then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<BoundaryFeatureCollection>;
+    // Fetch only compact metadata (`regions-index.json` ~3 KB gz + `meta.json` ~7 KB gz).
+    // All geometries stream natively on demand via PMTiles HTTP Range Requests.
+    const initialDataPromise = Promise.all([
+      fetch(withDataBaseUrl("regions-index.json")).then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status} regions-index.json`);
+        return res.json() as Promise<RegionsIndex>;
       }),
-      fetch(withBasePath("/data/regions.geojson")).then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<RegionFeatureCollection>;
-      }),
-      fetch(withBasePath("/data/mask.geojson")).then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<FeatureCollection<Polygon>>;
-      }),
-      fetch(withBasePath("/data/zones.geojson")).then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<ZoneFeatureCollection>;
-      }),
+      fetch(withDataBaseUrl("meta.json"))
+        .then((res) => (res.ok ? (res.json() as Promise<GeodataMeta>) : null))
+        .catch(() => null),
     ]);
 
     const styleLoadPromise = new Promise<void>((resolve) => {
@@ -234,51 +558,76 @@ export function FireworksMap({
       }
     });
 
-    Promise.all([geodataPromise, styleLoadPromise])
-      .then(([[boundary, regions, maskData, zones]]) => {
+    Promise.all([initialDataPromise, styleLoadPromise])
+      .then(([[regionsIndex, metaData]]) => {
         if (isCancelled) {
           return;
         }
 
-        boundaryDataRef.current = boundary;
-        regionsDataRef.current = regions;
+        regionsIndexRef.current = regionsIndex;
+        onRegionsIndexLoadedRef.current?.(regionsIndex);
+        if (metaData) {
+          onMetaLoadedRef.current?.(metaData);
+        }
 
-        const boundaryBbox = computeBoundaryBbox(boundary);
-        boundaryBboxRef.current = boundaryBbox;
+        fitToBbox(regionsIndex.bounds, false);
 
-        // Fit map cleanly to the combined 3-Samtgemeinde boundary first, then lock maxBounds
-        fitToBbox(boundaryBbox, false);
-
-        const paddedGeoBounds = computeMaxBounds(
-          boundary,
+        const paddedGeoBounds = expandBboxByKm(
+          regionsIndex.bounds,
           MAP_CONFIG.maxBoundsPaddingKm,
         );
         const fitted = map.getBounds();
         const combinedMaxBounds: LngLatBoundsLike = [
           [
-            Math.min(paddedGeoBounds[0], fitted.getWest() - 0.015),
-            Math.min(paddedGeoBounds[1], fitted.getSouth() - 0.015),
+            Math.min(paddedGeoBounds[0], fitted.getWest() - 0.03),
+            Math.min(paddedGeoBounds[1], fitted.getSouth() - 0.03),
           ],
           [
-            Math.max(paddedGeoBounds[2], fitted.getEast() + 0.015),
-            Math.max(paddedGeoBounds[3], fitted.getNorth() + 0.015),
+            Math.max(paddedGeoBounds[2], fitted.getEast() + 0.03),
+            Math.max(paddedGeoBounds[3], fitted.getNorth() + 0.03),
           ],
         ];
         map.setMaxBounds(combinedMaxBounds);
 
+        const adminPmTilesUrl = toAbsoluteBrowserUrl(
+          withDataBaseUrl("admin.pmtiles"),
+        );
+        const zonesPmTilesUrl = toAbsoluteBrowserUrl(
+          withDataBaseUrl("zones.pmtiles"),
+        );
+
+        map.addSource(ADMIN_SOURCE_ID, {
+          type: "vector",
+          url: `pmtiles://${adminPmTilesUrl}`,
+        });
+
+        map.addSource(ZONES_SOURCE_ID, {
+          type: "vector",
+          url: `pmtiles://${zonesPmTilesUrl}`,
+        });
+
         const initialFilter = buildCategoryFilter(initialVisibleRef.current);
         const colorExpr = buildCategoryColorExpression();
 
-        // Layer 2 (above base map): Ban zones fill + outline
-        map.addSource(ZONES_SOURCE_ID, {
-          type: "geojson",
-          data: zones,
+        // Layer 1 (invisible GPU hit target): instant O(1) region lookup on hover/tap/center
+        map.addLayer({
+          id: REGIONS_HIT_LAYER_ID,
+          type: "fill",
+          source: ADMIN_SOURCE_ID,
+          "source-layer": "regions",
+          paint: {
+            "fill-color": "#000000",
+            "fill-opacity": 0,
+          },
         });
 
+        // Layer 2: Fireworks prohibition zones (native PMTiles z9–z14, overzooming to z18)
         map.addLayer({
           id: ZONES_FILL_LAYER_ID,
           type: "fill",
           source: ZONES_SOURCE_ID,
+          "source-layer": "zones",
+          minzoom: MAP_CONFIG.zonesLayerMinZoom,
           filter: initialFilter,
           layout: {
             "fill-sort-key": buildCategorySortKeyExpression(),
@@ -293,6 +642,8 @@ export function FireworksMap({
           id: ZONES_OUTLINE_LAYER_ID,
           type: "line",
           source: ZONES_SOURCE_ID,
+          "source-layer": "zones",
+          minzoom: MAP_CONFIG.zonesLayerMinZoom,
           filter: initialFilter,
           paint: {
             "line-color": colorExpr,
@@ -301,16 +652,12 @@ export function FireworksMap({
           },
         });
 
-        // Layer 3 (above ban zones): Subtle internal Samtgemeinde divider lines
-        map.addSource(REGIONS_SOURCE_ID, {
-          type: "geojson",
-          data: regions,
-        });
-
+        // Layer 3a: Precomputed region dividers (same district)
         map.addLayer({
-          id: REGIONS_DIVIDER_LAYER_ID,
+          id: REGION_BORDERS_LAYER_ID,
           type: "line",
-          source: REGIONS_SOURCE_ID,
+          source: ADMIN_SOURCE_ID,
+          "source-layer": "region_borders",
           paint: {
             "line-color": MAP_CONFIG.regionDivider.lineColor,
             "line-width": MAP_CONFIG.regionDivider.lineWidth,
@@ -319,32 +666,90 @@ export function FireworksMap({
           },
         });
 
-        // Layer 4 (above internal dividers): Inverted mask greying out outside areas
-        map.addSource(MASK_SOURCE_ID, {
-          type: "geojson",
-          data: maskData,
+        // Layer 3b: Precomputed district dividers (between districts in same state)
+        map.addLayer({
+          id: DISTRICT_BORDERS_HALO_LAYER_ID,
+          type: "line",
+          source: ADMIN_SOURCE_ID,
+          "source-layer": "district_borders",
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+          paint: {
+            "line-color": MAP_CONFIG.districtDivider.haloColor,
+            "line-width": MAP_CONFIG.districtDivider.haloWidth,
+            "line-opacity": MAP_CONFIG.districtDivider.haloOpacity,
+          },
         });
 
         map.addLayer({
+          id: DISTRICT_BORDERS_LINE_LAYER_ID,
+          type: "line",
+          source: ADMIN_SOURCE_ID,
+          "source-layer": "district_borders",
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+          paint: {
+            "line-color": MAP_CONFIG.districtDivider.lineColor,
+            "line-width": MAP_CONFIG.districtDivider.lineWidth,
+            "line-opacity": MAP_CONFIG.districtDivider.lineOpacity,
+          },
+        });
+
+        // Layer 3c: Precomputed state dividers (ready for NI / SH / HH / HB)
+        map.addLayer({
+          id: STATE_BORDERS_HALO_LAYER_ID,
+          type: "line",
+          source: ADMIN_SOURCE_ID,
+          "source-layer": "state_borders",
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+          paint: {
+            "line-color": MAP_CONFIG.stateDivider.haloColor,
+            "line-width": MAP_CONFIG.stateDivider.haloWidth,
+            "line-opacity": MAP_CONFIG.stateDivider.haloOpacity,
+          },
+        });
+
+        map.addLayer({
+          id: STATE_BORDERS_LINE_LAYER_ID,
+          type: "line",
+          source: ADMIN_SOURCE_ID,
+          "source-layer": "state_borders",
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+          paint: {
+            "line-color": MAP_CONFIG.stateDivider.lineColor,
+            "line-width": MAP_CONFIG.stateDivider.lineWidth,
+            "line-opacity": MAP_CONFIG.stateDivider.lineOpacity,
+          },
+        });
+
+        // Layer 4: Inverted backdrop mask outside coverage
+        map.addLayer({
           id: MASK_FILL_LAYER_ID,
           type: "fill",
-          source: MASK_SOURCE_ID,
+          source: ADMIN_SOURCE_ID,
+          "source-layer": "mask",
           paint: {
             "fill-color": MAP_CONFIG.mask.fillColor,
             "fill-opacity": MAP_CONFIG.mask.fillOpacity,
           },
         });
 
-        // Layer 5 (topmost): Crisp outer boundary outline of the combined area
-        map.addSource(BOUNDARY_SOURCE_ID, {
-          type: "geojson",
-          data: boundary,
-        });
-
+        // Layer 5: Crisp outer coverage boundary outline
         map.addLayer({
           id: BOUNDARY_HALO_LAYER_ID,
           type: "line",
-          source: BOUNDARY_SOURCE_ID,
+          source: ADMIN_SOURCE_ID,
+          "source-layer": "boundary",
           paint: {
             "line-color": MAP_CONFIG.boundary.haloColor,
             "line-width": MAP_CONFIG.boundary.haloWidth,
@@ -355,7 +760,8 @@ export function FireworksMap({
         map.addLayer({
           id: BOUNDARY_LINE_LAYER_ID,
           type: "line",
-          source: BOUNDARY_SOURCE_ID,
+          source: ADMIN_SOURCE_ID,
+          "source-layer": "boundary",
           paint: {
             "line-color": MAP_CONFIG.boundary.lineColor,
             "line-width": MAP_CONFIG.boundary.lineWidth,
@@ -363,12 +769,69 @@ export function FireworksMap({
           },
         });
 
+        // Layer 6: Client-side user geolocation accuracy circle & blue dot
+        map.addSource(USER_ACCURACY_SOURCE_ID, {
+          type: "geojson",
+          data: EMPTY_POLYGON_COLLECTION,
+        });
+
+        map.addLayer({
+          id: USER_ACCURACY_FILL_LAYER_ID,
+          type: "fill",
+          source: USER_ACCURACY_SOURCE_ID,
+          paint: {
+            "fill-color": "#0284c7",
+            "fill-opacity": 0.14,
+          },
+        });
+
+        map.addLayer({
+          id: USER_ACCURACY_OUTLINE_LAYER_ID,
+          type: "line",
+          source: USER_ACCURACY_SOURCE_ID,
+          paint: {
+            "line-color": "#0284c7",
+            "line-width": 1.25,
+            "line-opacity": 0.45,
+          },
+        });
+
+        map.addSource(USER_POINT_SOURCE_ID, {
+          type: "geojson",
+          data: EMPTY_POINT_COLLECTION,
+        });
+
+        map.addLayer({
+          id: USER_POINT_HALO_LAYER_ID,
+          type: "circle",
+          source: USER_POINT_SOURCE_ID,
+          paint: {
+            "circle-radius": 9.5,
+            "circle-color": "#ffffff",
+            "circle-opacity": 0.95,
+          },
+        });
+
+        map.addLayer({
+          id: USER_POINT_DOT_LAYER_ID,
+          type: "circle",
+          source: USER_POINT_SOURCE_ID,
+          paint: {
+            "circle-radius": 6,
+            "circle-color": "#0284c7",
+            "circle-stroke-width": 2,
+            "circle-stroke-color": "#ffffff",
+          },
+        });
+
         layersReadyRef.current = true;
+        setCurrentZoom(map.getZoom());
         setIsLoading(false);
+        map.once("idle", syncCenterRegion);
       })
       .catch((error: unknown) => {
         if (!isCancelled) {
-          console.error("Failed to initialize map data:", error);
+          console.error("Failed to initialize PMTiles map data:", error);
           setLoadError(true);
           setIsLoading(false);
         }
@@ -386,28 +849,47 @@ export function FireworksMap({
         return;
       }
 
-      const coord = [event.lngLat.lng, event.lngLat.lat] as const;
-      if (!isCoordinateInsideBoundary(coord, boundaryDataRef.current)) {
+      const regionHits = map.queryRenderedFeatures(event.point, {
+        layers: [REGIONS_HIT_LAYER_ID],
+      });
+      const hitRegion = resolveRegionNameFromHitFeatures(
+        regionHits,
+        regionsIndexRef.current,
+      );
+
+      if (!hitRegion) {
         map.getCanvas().style.cursor = "";
         onHoverChange(null);
         return;
       }
 
-      const features = map.queryRenderedFeatures(event.point, {
+      if (map.getZoom() < MAP_CONFIG.zonesLayerMinZoom) {
+        map.getCanvas().style.cursor = "";
+        onHoverChange({
+          x: event.point.x,
+          y: event.point.y,
+          viewportWidth: container.clientWidth,
+          viewportHeight: container.clientHeight,
+          regionName: hitRegion.name,
+          status: "below_zoom",
+          rules: [],
+        });
+        return;
+      }
+
+      const zoneHits = map.queryRenderedFeatures(event.point, {
         layers: [ZONES_FILL_LAYER_ID],
       });
-      const categories = resolveActiveCategories(features);
+      const resolved = resolveActiveRulesFromRenderedFeatures(
+        regionHits,
+        zoneHits,
+      );
 
-      if (categories.length === 0) {
+      if (!resolved) {
         map.getCanvas().style.cursor = "";
         onHoverChange(null);
         return;
       }
-
-      const regionProps = resolveRegionAtCoordinate(
-        coord,
-        regionsDataRef.current,
-      );
 
       map.getCanvas().style.cursor = "pointer";
       onHoverChange({
@@ -415,8 +897,12 @@ export function FireworksMap({
         y: event.point.y,
         viewportWidth: container.clientWidth,
         viewportHeight: container.clientHeight,
-        regionName: regionProps?.name ?? null,
-        categories,
+        regionName: resolved.region.name,
+        status: "rules",
+        rules: resolved.rules,
+        ...(resolved.specialRegionalBanNotice
+          ? { specialRegionalBanNotice: resolved.specialRegionalBanNotice }
+          : {}),
       });
     };
 
@@ -438,28 +924,48 @@ export function FireworksMap({
         return;
       }
 
-      const coord = [event.lngLat.lng, event.lngLat.lat] as const;
-      if (!isCoordinateInsideBoundary(coord, boundaryDataRef.current)) {
+      const regionHits = map.queryRenderedFeatures(event.point, {
+        layers: [REGIONS_HIT_LAYER_ID],
+      });
+      const hitRegion = resolveRegionNameFromHitFeatures(
+        regionHits,
+        regionsIndexRef.current,
+      );
+
+      if (!hitRegion) {
         onTapZone(null);
         return;
       }
 
-      const features = map.queryRenderedFeatures(event.point, {
+      if (map.getZoom() < MAP_CONFIG.zonesLayerMinZoom) {
+        onTapZone({
+          regionName: hitRegion.name,
+          status: "below_zoom",
+          rules: [],
+        });
+        return;
+      }
+
+      const zoneHits = map.queryRenderedFeatures(event.point, {
         layers: [ZONES_FILL_LAYER_ID],
       });
-      const categories = resolveActiveCategories(features);
-      if (categories.length === 0) {
+      const resolved = resolveActiveRulesFromRenderedFeatures(
+        regionHits,
+        zoneHits,
+      );
+
+      if (!resolved) {
         onTapZone(null);
         return;
       }
 
-      const regionProps = resolveRegionAtCoordinate(
-        coord,
-        regionsDataRef.current,
-      );
       onTapZone({
-        regionName: regionProps?.name ?? null,
-        categories,
+        regionName: resolved.region.name,
+        status: "rules",
+        rules: resolved.rules,
+        ...(resolved.specialRegionalBanNotice
+          ? { specialRegionalBanNotice: resolved.specialRegionalBanNotice }
+          : {}),
       });
     };
 
@@ -469,10 +975,20 @@ export function FireworksMap({
 
     return () => {
       isCancelled = true;
+      isMountedRef.current = false;
       layersReadyRef.current = false;
+      setControlsPortalHost(null);
+      if (noticeTimerRef.current !== null) {
+        clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
+      map.off("zoom", handleZoomSync);
+      map.off("zoomend", handleZoomSync);
+      map.off("moveend", syncCenterRegion);
       map.getCanvas().removeEventListener("mouseleave", handleMouseLeave);
       map.remove();
       mapInstanceRef.current = null;
+      releasePmTilesProtocol();
     };
   }, [fitToBbox, onHoverChange, onTapZone]);
 
@@ -492,9 +1008,28 @@ export function FireworksMap({
     onHoverChange(null);
   }, [visibleCategoryIds, onHoverChange]);
 
+  const isBelowZonesMinZoom = currentZoom < MAP_CONFIG.zonesLayerMinZoom;
+  const canZoomIn = currentZoom < MAP_CONFIG.maxZoom - 0.01;
+  const canZoomOut = currentZoom > MAP_CONFIG.minZoom + 0.01;
+
   return (
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
+
+      {!isLoading &&
+        controlsPortalHost &&
+        createPortal(
+          <MapControlsStack
+            onLocate={handleLocateMe}
+            isLocating={isLocating}
+            hasActiveLocation={hasActiveLocation}
+            onZoomIn={handleZoomIn}
+            onZoomOut={handleZoomOut}
+            canZoomIn={canZoomIn}
+            canZoomOut={canZoomOut}
+          />,
+          controlsPortalHost,
+        )}
 
       {isLoading && (
         <div
@@ -504,6 +1039,55 @@ export function FireworksMap({
           <div className="rounded-2xl bg-white/95 px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10">
             {GERMAN_UI_COPY.loadingLabel}
           </div>
+        </div>
+      )}
+
+      {/* Gentle zoom hint pill only when strictly below zonesLayerMinZoom */}
+      {!isLoading && isBelowZonesMinZoom && (
+        <div className="pointer-events-none fixed right-14 bottom-16 left-3 z-20 flex justify-start md:inset-x-3 md:top-[116px] md:bottom-auto md:justify-center lg:top-auto lg:bottom-5">
+          <button
+            type="button"
+            onClick={handleZoomToZonesThreshold}
+            aria-label={GERMAN_UI_COPY.zoomInHintButtonAria(
+              MAP_CONFIG.zonesLayerMinZoom,
+            )}
+            className="pointer-events-auto inline-flex max-w-full cursor-pointer items-center gap-2 rounded-full bg-slate-900/88 px-3.5 py-2 text-[11px] font-semibold text-white shadow-lg ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:text-xs"
+          >
+            <Icon name="zoomIn" className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+            <span className="truncate">{GERMAN_UI_COPY.zoomInHintText}</span>
+          </button>
+        </div>
+      )}
+
+      {locateNotice && (
+        <div
+          role={locateNotice.tone === "error" ? "alert" : "status"}
+          aria-live="polite"
+          className="fixed inset-x-4 top-28 z-30 mx-auto flex max-w-md items-start justify-between gap-2.5 rounded-2xl border px-3.5 py-2.5 text-xs font-medium shadow-lg backdrop-blur-md sm:top-24"
+          style={{
+            backgroundColor:
+              locateNotice.tone === "error"
+                ? "rgba(254, 242, 242, 0.96)"
+                : "rgba(240, 249, 255, 0.96)",
+            borderColor:
+              locateNotice.tone === "error"
+                ? "rgb(254, 202, 202)"
+                : "rgb(186, 230, 253)",
+            color:
+              locateNotice.tone === "error"
+                ? "rgb(153, 27, 27)"
+                : "rgb(12, 74, 110)",
+          }}
+        >
+          <span className="leading-relaxed">{locateNotice.message}</span>
+          <button
+            type="button"
+            onClick={dismissLocateNotice}
+            aria-label={GERMAN_UI_COPY.dismissNoticeLabel}
+            className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-black/5 transition-colors hover:bg-black/10"
+          >
+            <Icon name="close" className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 

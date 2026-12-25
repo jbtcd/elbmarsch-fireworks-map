@@ -3,30 +3,36 @@ name: Refresh OpenStreetMap Geodata
 on:
   schedule:
     # Run monthly on the 1st at 04:15 UTC
-    - cron: "0 * * * *"
+    - cron: "15 4 1 * *"
   workflow_dispatch:
     inputs:
-      delivery_mode:
-        description: "How to deliver updated public/data/ files (pr or direct)"
+      trigger_deploy:
+        description: "Trigger GitHub Pages deployment immediately after publishing data-latest"
         required: false
-        default: "pr"
-        type: choice
-        options:
-          - pr
-          - direct
+        default: true
+        type: boolean
 
 permissions:
   contents: write
-  pull-requests: write
+  actions: write
 
 concurrency:
   group: "update-geodata"
   cancel-in-progress: false
 
 jobs:
-  refresh-geodata:
-    name: Rebuild GeoJSON Ban Zones from Overpass API
+  build-state:
+    name: Build State Shard (${{ matrix.state }})
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        state:
+          - hh
+          - hb
+          - sh
+          - ni
     steps:
       - name: Checkout repository (SHA-256)
         shell: bash
@@ -39,7 +45,6 @@ jobs:
           echo "::add-mask::${AUTH_HEADER}"
 
           TARGET_REF="${GITHUB_REF:-refs/heads/main}"
-          TARGET_BRANCH="${GITHUB_REF_NAME:-main}"
           REMOTE_URL="https://github.com/${GITHUB_REPOSITORY}.git"
 
           git config --global --add safe.directory "${GITHUB_WORKSPACE}"
@@ -63,7 +68,7 @@ jobs:
 
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
             fetch --no-tags --depth=1 origin "${TARGET_REF}"
-          git checkout -B "${TARGET_BRANCH}" FETCH_HEAD
+          git checkout --detach --force FETCH_HEAD
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -73,77 +78,295 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Fetch and preprocess geodata
-        run: bun run build:data
+      - name: Install osmium-tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends osmium-tool
+          osmium --version
 
-      - name: Commit and deliver updated geodata
+      # Intentionally do NOT cache multi-hundred-MB daily-changing Geofabrik
+      # `.osm.pbf` extracts in `actions/cache`. Passing `--cleanup-pbf` deletes
+      # the raw PBF files right after `osmium extract` clips the state bbox so
+      # disk usage stays safely below the ~14 GB GitHub-hosted runner SSD cap.
+      #
+      # Future border-buffer note: if neighboring DE/NL/DK extracts (e.g.
+      # Mecklenburg-Vorpommern, Brandenburg, Sachsen-Anhalt, Hessen, NRW,
+      # Netherlands, Denmark) are added later for cross-border 200 m buffers,
+      # download and clip each neighboring extract sequentially to a narrow
+      # border corridor and delete the raw PBF before fetching the next extract
+      # so peak SSD usage stays well below ~14 GB.
+      - name: Build state shard (${{ matrix.state }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun run build:data -- --state=${{ matrix.state }} --no-merge --cleanup-pbf
+          df -h .
+
+      - name: Upload state shard artifact (${{ matrix.state }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-shard-${{ matrix.state }}
+          path: .cache/build-shards/${{ matrix.state }}
+          retention-days: 1
+          if-no-files-found: error
+
+  merge-and-publish:
+    name: Merge Hybrid PMTiles & Publish Release (data-latest)
+    needs: build-state
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository (SHA-256)
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          GH_TOKEN: ${{ github.token }}
-          DELIVERY_MODE: ${{ inputs.delivery_mode || 'pr' }}
         run: |
           set -euo pipefail
-
-          if [ -z "$(git status --porcelain public/data)" ]; then
-            echo "No changes detected in public/data/; exiting cleanly."
-            exit 0
-          fi
 
           AUTH_HEADER="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
           echo "::add-mask::${AUTH_HEADER}"
 
           TARGET_REF="${GITHUB_REF:-refs/heads/main}"
+          REMOTE_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+
+          if [ -d .git ]; then
+            CURRENT_FORMAT="$(git rev-parse --show-object-format 2>/dev/null || true)"
+            if [ "${CURRENT_FORMAT}" != "sha256" ]; then
+              rm -rf .git
+            fi
+          fi
+
+          if [ ! -d .git ]; then
+            git init --object-format=sha256
+          fi
+
+          if git remote get-url origin >/dev/null 2>&1; then
+            git remote set-url origin "${REMOTE_URL}"
+          else
+            git remote add origin "${REMOTE_URL}"
+          fi
+
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            fetch --no-tags --depth=1 origin "${TARGET_REF}"
+          git checkout --detach --force FETCH_HEAD
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Restore cached tippecanoe binary
+        id: cache-tippecanoe
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/tippecanoe-2.79.0
+          key: tippecanoe-2.79.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install osmium-tool and tippecanoe (v2.79.0)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            osmium-tool \
+            libsqlite3-0 \
+            zlib1g
+
+          TIPPE_PREFIX="${HOME}/.local/tippecanoe-2.79.0"
+          if [ ! -x "${TIPPE_PREFIX}/bin/tippecanoe" ]; then
+            sudo apt-get install -y --no-install-recommends \
+              build-essential \
+              libsqlite3-dev \
+              zlib1g-dev
+            TMP_TIPPE="$(mktemp -d)"
+            curl -fsSL "https://github.com/felt/tippecanoe/archive/refs/tags/2.79.0.tar.gz" \
+              -o "${TMP_TIPPE}/tippecanoe.tar.gz"
+            tar -xzf "${TMP_TIPPE}/tippecanoe.tar.gz" -C "${TMP_TIPPE}"
+            make -C "${TMP_TIPPE}/tippecanoe-2.79.0" -j"$(nproc)" PREFIX="${TIPPE_PREFIX}" install
+            rm -rf "${TMP_TIPPE}"
+          fi
+
+          echo "${TIPPE_PREFIX}/bin" >> "${GITHUB_PATH}"
+          export PATH="${TIPPE_PREFIX}/bin:${PATH}"
+          osmium --version
+          tippecanoe --version
+
+      - name: Download state shard (hh)
+        uses: actions/download-artifact@v4
+        with:
+          name: build-shard-hh
+          path: .cache/build-shards/hh
+
+      - name: Download state shard (hb)
+        uses: actions/download-artifact@v4
+        with:
+          name: build-shard-hb
+          path: .cache/build-shards/hb
+
+      - name: Download state shard (sh)
+        uses: actions/download-artifact@v4
+        with:
+          name: build-shard-sh
+          path: .cache/build-shards/sh
+
+      - name: Download state shard (ni)
+        uses: actions/download-artifact@v4
+        with:
+          name: build-shard-ni
+          path: .cache/build-shards/ni
+
+      - name: Merge shards into Hybrid PMTiles artifacts
+        run: bun run build:data -- --merge-only
+
+      - name: Validate output guardrails & write step summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun -e '
+            import { appendFileSync, readFileSync, statSync } from "node:fs";
+            import { REGIONS } from "./src/config/rules.config";
+
+            const MAX_ZONES_BYTES = 100 * 1024 * 1024;
+            const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
+            const files = [
+              "public/data/zones.pmtiles",
+              "public/data/admin.pmtiles",
+              "public/data/regions-index.json",
+              "public/data/meta.json",
+            ];
+
+            let totalBytes = 0;
+            const sizes: Record<string, number> = {};
+            for (const f of files) {
+              const sz = statSync(f).size;
+              if (sz <= 0) {
+                throw new Error(`Guardrail failure: ${f} is empty!`);
+              }
+              sizes[f] = sz;
+              totalBytes += sz;
+            }
+
+            if (sizes["public/data/zones.pmtiles"]! > MAX_ZONES_BYTES) {
+              throw new Error(
+                `Guardrail failure: zones.pmtiles (${(sizes["public/data/zones.pmtiles"]! / (1024 * 1024)).toFixed(2)} MB) exceeds 100 MB limit!`,
+              );
+            }
+            if (totalBytes > MAX_TOTAL_BYTES) {
+              throw new Error(
+                `Guardrail failure: total geodata (${(totalBytes / (1024 * 1024)).toFixed(2)} MB) exceeds 200 MB limit!`,
+              );
+            }
+
+            const idx = JSON.parse(readFileSync("public/data/regions-index.json", "utf8")) as {
+              readonly regions: readonly unknown[];
+              readonly districts: readonly unknown[];
+              readonly states: readonly unknown[];
+            };
+            const meta = JSON.parse(readFileSync("public/data/meta.json", "utf8")) as {
+              readonly updatedAt: string;
+              readonly buildDurationSec?: number;
+              readonly totals: { readonly totalZoneFeatures: number; readonly totalRawOsmCount: number };
+            };
+
+            if (idx.regions.length < REGIONS.length) {
+              throw new Error(
+                `Guardrail failure: regions-index.json has ${idx.regions.length} regions, expected ${REGIONS.length}!`,
+              );
+            }
+
+            const fmtMb = (b: number): string => `${(b / (1024 * 1024)).toFixed(2)} MB`;
+            const lines = [
+              "## Hybrid PMTiles Geodata Release (`data-latest`)",
+              "",
+              `- **Updated:** \`${meta.updatedAt}\``,
+              `- **Coverage:** ${idx.states.length} states · ${idx.districts.length} districts · ${idx.regions.length} regions`,
+              `- **Zone features:** ${meta.totals.totalZoneFeatures.toLocaleString("en-US")} (from ${meta.totals.totalRawOsmCount.toLocaleString("en-US")} OSM objects)`,
+              `- **Merge runtime:** ${meta.buildDurationSec ?? "?"} s`,
+              "",
+              "| Artifact | Size |",
+              "|---|---:|",
+              `| \`zones.pmtiles\` | ${fmtMb(sizes["public/data/zones.pmtiles"]!)} |`,
+              `| \`admin.pmtiles\` | ${fmtMb(sizes["public/data/admin.pmtiles"]!)} |`,
+              `| \`regions-index.json\` | ${(sizes["public/data/regions-index.json"]! / 1024).toFixed(1)} KB |`,
+              `| \`meta.json\` | ${(sizes["public/data/meta.json"]! / 1024).toFixed(1)} KB |`,
+              `| **Total** | **${fmtMb(totalBytes)}** |`,
+              "",
+            ];
+
+            for (const sid of ["hh", "hb", "sh", "ni"]) {
+              const sm = JSON.parse(readFileSync(`.cache/build-shards/${sid}/shard-meta.json`, "utf8")) as {
+                readonly buildDurationSec?: number;
+                readonly completeness?: {
+                  readonly regionCount: number;
+                  readonly landCoveragePct: number;
+                  readonly coveredLandKm2: number;
+                  readonly coastalWaterDeltaKm2: number | null;
+                };
+              };
+              if (sm.completeness) {
+                lines.push(
+                  `- **${sid.toUpperCase()}**: ${sm.completeness.regionCount} regions, ${sm.completeness.coveredLandKm2} km² land (${sm.completeness.landCoveragePct}% complete, shard ${sm.buildDurationSec ?? "?"}s)`,
+                );
+              }
+            }
+            lines.push("");
+
+            const summaryText = lines.join("\n");
+            console.log(summaryText);
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              appendFileSync(process.env.GITHUB_STEP_SUMMARY, summaryText);
+            }
+          '
+
+      - name: Upload assets to rolling GitHub Release (data-latest)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          RELEASE_TAG="data-latest"
           TARGET_BRANCH="${GITHUB_REF_NAME:-main}"
+          UPDATED_AT="$(bun -e 'import { readFileSync } from "node:fs"; console.log(JSON.parse(readFileSync("public/data/meta.json", "utf8")).updatedAt);')"
+          RELEASE_NOTES="Rolling Hybrid PMTiles & JSON geodata release for **Niedersachsen, Schleswig-Holstein, Hamburg & Bremen** (605 regions). Last built: \`${UPDATED_AT}\` from Geofabrik OpenStreetMap extracts."
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git add public/data
-          git commit --no-gpg-sign -m "chore(data): refresh OpenStreetMap ban zones"
-
-          if [ "${DELIVERY_MODE}" = "direct" ]; then
-            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
-              push origin "HEAD:${TARGET_REF}"
-            echo "Pushed updated geodata directly to ${TARGET_REF}."
-            exit 0
-          fi
-
-          PR_BRANCH="data/osm-update"
-          REMOTE_SHA="$(git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
-            ls-remote --heads origin "refs/heads/${PR_BRANCH}" | awk 'NR==1 {print $1}')"
-
-          if [ -n "${REMOTE_SHA}" ]; then
-            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
-              push --force-with-lease="refs/heads/${PR_BRANCH}:${REMOTE_SHA}" \
-              origin "HEAD:refs/heads/${PR_BRANCH}"
+          if ! gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release create "${RELEASE_TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "${TARGET_BRANCH}" \
+              --title "Geodata (latest)" \
+              --notes "${RELEASE_NOTES}" \
+              --latest=false
           else
-            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
-              push origin "HEAD:refs/heads/${PR_BRANCH}"
+            gh release edit "${RELEASE_TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "Geodata (latest)" \
+              --notes "${RELEASE_NOTES}" \
+              --latest=false
           fi
 
-          PR_TITLE="chore(data): refresh OpenStreetMap ban zones"
-          PR_BODY="Automated refresh of preprocessed GeoJSON ban zones (\`public/data/\`) for **Samtgemeinde Elbmarsch** from the OpenStreetMap Overpass API."
-
-          EXISTING_PR="$(gh pr list \
+          gh release upload "${RELEASE_TAG}" \
+            public/data/zones.pmtiles \
+            public/data/admin.pmtiles \
+            public/data/regions-index.json \
+            public/data/meta.json \
             --repo "${GITHUB_REPOSITORY}" \
-            --head "${PR_BRANCH}" \
-            --base "${TARGET_BRANCH}" \
-            --state open \
-            --json number \
-            --jq '.[0].number // empty')"
+            --clobber
 
-          if [ -n "${EXISTING_PR}" ]; then
-            gh pr edit "${EXISTING_PR}" \
-              --repo "${GITHUB_REPOSITORY}" \
-              --title "${PR_TITLE}" \
-              --body "${PR_BODY}"
-            echo "Updated existing open Pull Request #${EXISTING_PR}."
-          else
-            gh pr create \
-              --repo "${GITHUB_REPOSITORY}" \
-              --head "${PR_BRANCH}" \
-              --base "${TARGET_BRANCH}" \
-              --title "${PR_TITLE}" \
-              --body "${PR_BODY}"
-          fi
+      - name: Trigger GitHub Pages deployment
+        if: ${{ inputs.trigger_deploy != false }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TARGET_BRANCH="${GITHUB_REF_NAME:-main}"
+          gh workflow run deploy.yml \
+            --repo "${GITHUB_REPOSITORY}" \
+            --ref "${TARGET_BRANCH}"
+          echo "Triggered deploy.yml on ref ${TARGET_BRANCH}."

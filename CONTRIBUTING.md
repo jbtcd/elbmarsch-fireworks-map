@@ -1,217 +1,213 @@
 # Contributing & Technical Guide
 
-Technical documentation for maintaining, extending, and deploying the **Fireworks Prohibition Zones Map — Samtgemeinden Elbmarsch, Bardowick & Scharnebeck** (`elbmarsch-fireworks-map`), a purely static **Next.js (App Router) + Bun** web application hosted on GitHub Pages.
+Technical documentation for maintaining, extending, and deploying the **Fireworks Prohibition Zones Map — Northern Germany (Niedersachsen, Schleswig-Holstein, Hamburg & Bremen)** (`elbmarsch-fireworks-map`), a purely static **Next.js (App Router) + Bun** web application backed by **Hybrid PMTiles** vector tiles and hosted on GitHub Pages.
 
 ---
 
-## 1. Tech Stack & Architecture
+## 1. Tech Stack & Hybrid PMTiles Architecture
 
-- **Runtime & Package Manager:** [Bun](https://bun.sh/)
+- **Runtime & Package Manager:** [Bun](https://bun.sh/) (pure TypeScript — zero Python/GDAL/PostGIS dependencies)
 - **Framework:** [Next.js](https://nextjs.org/) (App Router, static HTML export via `output: "export"`)
-- **Map Engine:** [MapLibre GL JS](https://maplibre.org/) with free [OpenFreeMap](https://openfreemap.org/) vector tiles (no API key required)
-- **Geospatial Processing:** [`@turf/turf`](https://turfjs.org/) (v7) & `osmtogeojson` (executed at build time only—never live in the browser)
+- **Map Engine:** [MapLibre GL JS](https://maplibre.org/) + [`pmtiles`](https://github.com/protomaps/PMTiles) protocol (`pmtiles://` HTTP Range Requests) over free [OpenFreeMap](https://openfreemap.org/) base tiles
+- **Geospatial Pipeline:** [`osmium-tool`](https://osmcode.org/osmium-tool/) (fast C++ PBF slicing/filtering of Geofabrik `.osm.pbf` extracts), [`@turf/turf`](https://turfjs.org/) (v7, district-parallel buffering/clipping with spatial grid indexing), and [`tippecanoe`](https://github.com/felt/tippecanoe) (PMTiles v3 vector tile generation)
 - **Styling & UI Structure:** Tailwind CSS + **Atomic Design** (`atoms`, `molecules`, `organisms`, `templates`)
+
+### Generated Data Artifacts (Decoupled from Git via `data-latest` Release)
+
+The heavy binary/JSON geodata outputs under `public/data/` are **gitignored** and published automatically to the rolling **`data-latest`** GitHub Release (never bloating the SHA-256 Git history):
+
+| File (`public/data/`) | Role | Typical Size (4 States, 605 Regions) |
+| --- | --- | --- |
+| `zones.pmtiles` | Vector tile archive (`zones` layer, `z9`–`z14`, overzoomed smoothly to `z18` in MapLibre) storing minimal `{ regionId, categoryId }` polygons | ~60.6 MB |
+| `admin.pmtiles` | Multi-layer vector tile archive (`z4`–`z12`) containing `regions` (GPU hit-testing), `region_borders`, `district_borders`, `state_borders`, `boundary`, and `mask` | ~4.2 MB |
+| `regions-index.json` | Compact client-side index of all 4 states, 63 districts, and 605 regions (`bbox`, `memberMunicipalityNames`, override flags) powering instant combobox search and focus | ~171 KB |
+| `meta.json` | Build timestamp, `buildDurationSec`, Geofabrik extract timestamps, per-region/category stats, manual-zone summary, and artifact byte sizes | ~1.2 MB |
 
 ### Project Structure
 
 ```text
+├── .cache/
+│   ├── geofabrik/                    # Gitignored local cache of Geofabrik `.osm.pbf` extracts + `.meta.json`
+│   └── build-shards/                 # Gitignored per-state GeoJSONSeq shards (`hh`, `hb`, `sh`, `ni`) + `_merged/`
 ├── .github/
-│   ├── ISSUE_TEMPLATE/         # Citizen issue forms (German)
+│   ├── ISSUE_TEMPLATE/               # Citizen issue forms (German, Bundesland dropdown + district/municipality inputs)
 │   └── workflows/
-│       ├── deploy.yml          # Static build & GitHub Pages deployment
-│       └── update-data.yml     # Monthly / manual Overpass geodata refresh
+│       ├── deploy.yml                # Fetches `data-latest` release -> static Next.js build -> GitHub Pages deploy
+│       └── update-data.yml           # Monthly matrix CI (`hh`, `hb`, `sh`, `ni`) -> merge -> `data-latest` Release -> triggers deploy
 ├── data/
-│   └── manual-zones/           # Recursively scanned directory of static/manual GeoJSON files
+│   └── manual-zones/                 # Tracked in Git! Recursively scanned static/manual GeoJSON overlays
 │       └── Niedersachsen/
 │           └── Landkreis Harburg/
 │               └── Samtgemeinde Elbmarsch/
 │                   └── bruno-bock-marschacht.geojson
 ├── public/
-│   ├── .nojekyll               # Disables Jekyll asset filtering on GitHub Pages
-│   ├── manifest.webmanifest    # PWA / Web App Manifest
-│   └── data/                   # Preprocessed static GeoJSON + build metadata
-│       ├── boundary.geojson    # Unified outer border of all covered Samtgemeinden
-│       ├── mask.geojson        # Inverted world mask cut out along boundary.geojson
-│       ├── meta.json           # Build timestamp, regions metadata, manual file stats, category counts
-│       ├── regions.geojson     # Individual Samtgemeinde polygons (internal dividers & region lookup)
-│       └── zones.geojson       # Buffered, merged, and clipped prohibition zones
+│   ├── .nojekyll                     # Disables Jekyll asset filtering on GitHub Pages
+│   ├── manifest.webmanifest          # PWA / Web App Manifest
+│   └── data/                         # Gitignored runtime artifacts (`.gitkeep` tracked; populated by `fetch:data` or `build:data`)
 ├── scripts/
-│   ├── build-data.ts           # Standalone multi-region Overpass + Turf.js data pipeline
-│   └── manual-zones-loader.ts  # Recursive, deterministic static GeoJSON folder loader & validator
+│   ├── build-data.ts                 # Geofabrik + osmium-tool + parallel district workers + tippecanoe Hybrid PMTiles pipeline
+│   ├── discover-regions.ts           # Pure-TS OSM boundary discovery generating `src/config/catalog/*.generated.json`
+│   ├── fetch-release-data.ts         # Downloads `data-latest` GitHub Release assets into `public/data/`
+│   ├── manual-zones-loader.ts        # Recursive, deterministic static GeoJSON folder loader & validator
+│   └── lib/
+│       ├── geofabrik.ts              # Streaming Geofabrik downloader, MD5/ETag verification & osmium CLI wrapper
+│       ├── osm-selector.ts           # Overpass-style selector parser, Stage-1 superset builder & GeoJSONSeq parser
+│       ├── spatial-utils.ts          # GridSpatialIndex, connected components, RegionClipAccelerator & border extraction
+│       └── tippecanoe.ts             # Tippecanoe PMTiles v3 builder & archive header/tilestats verifier
 ├── src/
-│   ├── app/                    # Next.js App Router layout, metadata & root page
+│   ├── app/                          # Next.js App Router layout, metadata & root page
 │   ├── components/
-│   │   ├── atoms/              # Icons, buttons, swatches, badges
-│   │   ├── molecules/          # Legend rows, region jump bar, modal tabs, callouts, reason cards
-│   │   ├── organisms/          # MapLibre map, legend drawer, tooltips, modal, bottom sheet
-│   │   └── templates/          # Full-viewport map explorer state orchestrator
+│   │   ├── atoms/                    # Icons, buttons, LocateButton, swatches, badges
+│   │   ├── molecules/                # RegionCombobox (+ Photon address search), MapControlsStack, RegionalNoticesList, modal tabs
+│   │   ├── organisms/                # FireworksMap (PMTiles protocol & GPU hit-testing), CategoryLegend, tooltips, InfoRulesModal
+│   │   └── templates/                # Full-viewport map explorer state orchestrator
 │   ├── config/
-│   │   ├── map.config.ts       # Vector tile URL, mask/divider/boundary styles, bbox settings
-│   │   ├── regions.config.ts   # Covered Samtgemeinden (Elbmarsch, Bardowick, Scharnebeck)
-│   │   ├── site.config.ts      # Central repository & live Pages URLs
-│   │   └── zones.config.ts     # Category rules, buffer distances, Overpass selectors, German UI copy
+│   │   ├── catalog/                  # Generated structural catalogs (`hh`, `hb`, `sh`, `ni`) + `all-states.catalog.ts`
+│   │   ├── overrides/                # Curated legal notices & rule overrides per state (`ni`, `sh`, `hh`, `hb`)
+│   │   ├── categories.config.ts      # Global `DEFAULT_ZONE_CATEGORIES` + optional `stateLegalDefaults`
+│   │   ├── data-source.config.ts     # Geofabrik extract URLs & 4-state `STUDY_AREA_SAFETY_BBOX`
+│   │   ├── map.config.ts             # MapLibre zoom range (`minZoom: 5.5`..`maxZoom: 18`), `zonesLayerMinZoom`, Photon config
+│   │   ├── rules.config.ts           # Unified entry point merging catalogs + overrides + pure resolver/formatting helpers
+│   │   ├── site.config.ts            # Repo/Pages URLs + `withDataBaseUrl(...)` (Same-Origin or optional R2 origin)
+│   │   └── states.config.ts          # `STATE_IDS`, `STATE_CONFIGS` (`ni`, `sh`, `hh`, `hb`) & ARS prefixes
 │   ├── lib/
-│   │   ├── base-path.ts        # Prefixes client fetch() paths with NEXT_PUBLIC_BASE_PATH
-│   │   └── geo-queries.ts      # Client bbox, point-in-boundary, region lookup & feature deduplication
+│   │   ├── base-path.ts              # Prefixes paths with `NEXT_PUBLIC_BASE_PATH`
+│   │   └── geo-queries.ts            # Client-side combobox search, bbox checks & GPU feature rule resolution
 │   └── types/
-│       └── zones.ts            # Strict domain types
+│       └── zones.ts                  # Shared TypeScript interfaces for PMTiles features, `RegionsIndex` & `GeodataMeta`
+├── tests/                            # Bun unit tests (selectors, discovery, spatial utils, PMTiles & 34 coverage probes)
 ├── next.config.ts
-├── tsconfig.json               # Next.js DOM TypeScript config
-└── tsconfig.scripts.json       # Bun CLI TypeScript config for scripts/
+├── tsconfig.json                     # Next.js DOM TypeScript config
+└── tsconfig.scripts.json             # Bun CLI TypeScript config for `scripts/` and `tests/`
 ```
 
 ---
 
 ## 2. Local Development & Verification
 
-Install dependencies and launch the local dev server:
+### Prerequisites
+
+- [Bun](https://bun.sh/) (required for Next.js, TypeScript, tests, and scripts)
+- **For frontend work only (`bun run dev`, `bun run build`):** No GIS tools required — simply fetch the latest prebuilt PMTiles & JSON from the `data-latest` GitHub Release via `bun run fetch:data`.
+- **For rebuilding geodata (`bun run build:data`) or re-discovering catalogs (`bun run discover:regions`):**
+  - [`osmium-tool`](https://osmcode.org/osmium-tool/) and [`tippecanoe`](https://github.com/felt/tippecanoe):
+    - **macOS (Homebrew):** `brew install osmium-tool tippecanoe`
+    - **Ubuntu / Debian:** Install `osmium-tool` via `sudo apt-get update && sudo apt-get install -y osmium-tool`, and build `felt/tippecanoe` (v2.79.0) with `build-essential libsqlite3-dev zlib1g-dev` (see `.github/workflows/update-data.yml` for the exact commands).
+
+### Quick Start
 
 ```bash
 bun install
+bun run fetch:data   # Downloads zones.pmtiles, admin.pmtiles, regions-index.json & meta.json from `data-latest`
 bun run dev
 ```
 
 Open `http://localhost:3000` in your browser.
 
+> **Local HTTP Range Requests Note:** `next dev` serves `public/data/*.pmtiles` with HTTP Range support (`206 Partial Content`). If previewing the static `out/` export locally, use a range-capable HTTP server rather than a naive static server that ignores `Range` headers.
+
 ### Available Commands
 
 - `bun run dev` — Start the Next.js development server.
-- `bun run typecheck` — Run strict TypeScript validation across both `tsconfig.json` (Next.js app) and `tsconfig.scripts.json` (`scripts/`).
-- `bun run build:data` — Query Overpass API per configured region, recursively load `data/manual-zones/`, buffer, batch-union, clip to the combined boundary, and write optimized files to `public/data/`.
+- `bun run fetch:data` — Download the 4 published artifacts (`zones.pmtiles`, `admin.pmtiles`, `regions-index.json`, `meta.json`) from the rolling `data-latest` GitHub Release into `public/data/` (supports `--tag=`, `--repo=`, `--out-dir=`, and optional `GITHUB_TOKEN`/`GH_TOKEN`).
+- `bun run build:data` — Full Geofabrik `.osm.pbf` → `osmium-tool` → district-parallel Turf.js → `tippecanoe` Hybrid PMTiles pipeline:
+  - `--state=hh|hb|sh|ni` (comma-separated or repeated; defaults to all active states): build specific state shard(s) into `.cache/build-shards/<state>/`.
+  - `--no-merge`: build state shard(s) only without running the final `tippecanoe` merge (used by matrix CI).
+  - `--merge-only`: merge existing `.cache/build-shards/<state>/` shards into `public/data/{zones.pmtiles,admin.pmtiles,regions-index.json,meta.json}`.
+  - `--offline` (or `--no-download`): reuse cached `.osm.pbf` files in `.cache/geofabrik/` with zero network traffic.
+  - `--force-download`: bypass cached MD5/ETag checks and re-download Geofabrik extracts.
+  - `--cleanup-pbf`: delete raw cached `.osm.pbf` extracts right after clipping to conserve runner disk space (used in CI).
+  - `--keep-temp`: preserve temporary `osmium` working directories for debugging.
+- `bun run discover:regions` — Re-scan cached Geofabrik `.osm.pbf` extracts via `osmium-tool` to regenerate `src/config/catalog/{hh,hb,sh,ni}.generated.json` (supports `--state=hh|hb|sh|ni`).
+- `bun test` — Run all unit tests (OSM selectors, catalog discovery, spatial utils, rules resolvers, PMTiles v3 attribute verification, and all 28 INSIDE / 6 OUTSIDE coverage probes).
+- `bun run typecheck` — Strict TypeScript check across `tsconfig.json` and `tsconfig.scripts.json`.
 - `bun run build` — Build the static export into `out/`.
 
 ### Optional Environment Variables
 
 - `NEXT_PUBLIC_BASE_PATH` — Subpath prefix when hosting under `https://<user>.github.io/<repo-name>/` (leave unset or `""` for local dev and root custom domains).
-- `NEXT_PUBLIC_MAP_STYLE_URL` — Override the default OpenFreeMap Positron vector tile style JSON URL (e.g., when migrating to Mapbox).
-- `NEXT_PUBLIC_REPO_URL` — Override the GitHub repository URL defined in [`src/config/site.config.ts`](./src/config/site.config.ts).
-- `NEXT_PUBLIC_SITE_URL` — Override the canonical/live map URL defined in [`src/config/site.config.ts`](./src/config/site.config.ts).
+- `NEXT_PUBLIC_SITE_URL` — Canonical/live site URL used for absolute OpenGraph & Twitter Card metadata in `src/app/layout.tsx`.
+- `NEXT_PUBLIC_DATA_BASE_URL` — **Opt-in external data origin** (e.g. a Cloudflare R2 public bucket URL with CORS + HTTP Range Requests enabled). When unset (default), `withDataBaseUrl(...)` in [`src/config/site.config.ts`](./src/config/site.config.ts) serves all PMTiles and JSON files Same-Origin from `${NEXT_PUBLIC_BASE_PATH}/data/`. Switching to R2 requires setting this single env var — zero map code changes.
+- `NEXT_PUBLIC_MAP_STYLE_URL` — Override the default OpenFreeMap Positron vector style JSON URL.
+- `NEXT_PUBLIC_REPO_URL` — Override the GitHub repository URL in [`src/config/site.config.ts`](./src/config/site.config.ts).
+- `GEOFABRIK_CACHE_DIR` — Override the local Geofabrik PBF cache directory (default: `.cache/geofabrik`).
 
 ---
 
-## 3. Extending Region Coverage (`src/config/regions.config.ts`)
+## 3. Modular Region Catalogs, Overrides & Rules Architecture
 
-Covered administrative regions are centrally configured in [`src/config/regions.config.ts`](./src/config/regions.config.ts):
+The configuration layer under `src/config/` cleanly separates generated structural data from hand-curated legal rules:
 
-- **Samtgemeinde Elbmarsch** (`Landkreis Harburg`, OSM `relation/2083498`)
-- **Samtgemeinde Bardowick** (`Landkreis Lüneburg`, OSM `relation/1969559`)
-- **Samtgemeinde Scharnebeck** (`Landkreis Lüneburg`, OSM `relation/1969584`)
+1. **Generated structural catalogs (`src/config/catalog/{hh,hb,sh,ni}.generated.json` + `all-states.catalog.ts`):**
+   - Produced by `bun run discover:regions` directly from Geofabrik `.osm.pbf` boundaries (63 districts, 605 administrative units across NI, SH, HH & HB; 48/48 legacy NI slugs preserved).
+   - Never hand-edit `.generated.json` files for legal text or distance overrides.
+2. **Curated per-state overrides (`src/config/overrides/{ni,sh,hh,hb}.overrides.ts`):**
+   - Stores verified `legalNotice` entries, `specialRegionalBanNotice` (e.g. island-wide or inner-city decrees), and per-region `zoneOverrides` (`bufferMeters`, `enabled`, `label`, `reason`, `legalBasis`, `radiusOrigin`, `extraOsmQueries`).
+   - All unverified units default automatically to neutral federal `§ 23 Abs. 1 1. SprengV` baseline rules (`usesBaselineRules: true`).
+3. **Global categories (`src/config/categories.config.ts`) & unified resolver (`src/config/rules.config.ts`):**
+   - `getEffectiveZoneRule(regionId, categoryId)` resolves precedence in order: **Global category default → `stateLegalDefaults[stateId]` → `region.zoneOverrides[categoryId]`**.
 
-### How `regions.geojson` vs. `boundary.geojson` Work
-
-1. **Per-region boundary resolution:** `scripts/build-data.ts` fetches each Samtgemeinde's `admin_level="7"` administrative boundary relation (and dynamically resolves its `admin_level="8"` member municipalities via `de:regionalschluessel`, falling back to `fallbackMunicipalities` if needed). Individual polygons are saved to `public/data/regions.geojson` for subtle internal divider lines, quick-focus viewport bounds, and tooltip/sheet Samtgemeinde attribution.
-2. **Merged outer boundary & mask:** All region polygons are unioned into a single outer `public/data/boundary.geojson`, from which `@turf/mask` generates `public/data/mask.geojson`.
-3. **Per-region Overpass bbox queries & payload rounding:** Rather than querying one oversized bounding rectangle (which would pull in neighboring cities like Winsen, Geesthacht, or Lüneburg), Overpass tag selectors are scoped to each region's individual bbox expanded by `MAP_CONFIG.queryBboxBufferMeters` (`250 m`) and deduplicated by OSM `type/id`. Output coordinates are rounded to 5 decimal places (~0.7–1.1 m precision) after chunked Turf v7 unioning and clipping to keep `public/data/zones.geojson` compact for mobile connections.
-
-To add another neighboring Samtgemeinde later, add an entry to `REGION_IDS` and `REGIONS` in `src/config/regions.config.ts` and run `bun run build:data`.
-
----
-
-## 4. Adjusting Categories, Colors & Buffer Distances
-
-All prohibition zone categories, safety distances, colors, Overpass QL tag selectors, radius-origin classifications, and German UI strings are centrally configured in [`src/config/zones.config.ts`](./src/config/zones.config.ts).
-
-After editing `src/config/zones.config.ts`, regenerate the static GeoJSON outputs:
-
-```bash
-bun run build:data
-```
+> **When to re-run `build:data` vs. `build`:**
+> - Changing **`bufferMeters`**, **`enabled`**, **`osmQueries` / `extraOsmQueries`**, **`data/manual-zones/**`**, or **`catalog/*.generated.json`** changes tile geometries — re-run `bun run build:data` (or trigger the `Refresh OpenStreetMap Geodata` workflow).
+> - Changing only **`color`**, **`fillOpacity`**, **`label`**, **`reason`**, **`legalBasis`**, **`radiusOrigin`**, **`legalNotice`**, or **`specialRegionalBanNotice`** requires **only `bun run build`** (zero tile rebuild, because `zones.pmtiles` stores strictly `{ regionId, categoryId }`).
 
 ### Note on `chemical_industrial` Selectors
 
-The `chemical_industrial` category applies a precautionary 200 m orientation buffer around chemical and hazard-sensitive production or storage facilities. Its Overpass selectors intentionally use targeted chemical tags (`["industrial"="chemical"]`, `["man_made"="works"]["product"~"chemical",i]`, `["man_made"="works"]["industrial"="chemical"]`) rather than broad `["landuse"="industrial"]` or generic `["man_made"="works"]` queries, which would falsely flag ordinary commercial parks, retail garden centers, logistics warehouses, or craft workshops.
+`chemical_industrial` intentionally matches only targeted chemical tags (`["industrial"="chemical"]`, `["man_made"="works"]["product"~"chemical",i]`, `["man_made"="works"]["industrial"="chemical"]`) rather than broad `landuse=industrial`. `build-data.ts` logs a read-only match report on every merge.
 
 ---
 
-## 5. Maintaining Static / Manual Zones (`data/manual-zones/`)
+## 4. Maintaining Static / Manual Zones (`data/manual-zones/`)
 
-Unmapped private objects (such as newly thatched roofs, half-timbered houses, or private liquid-gas tanks) and verified industrial plant perimeters that lack specific chemical subtags in OpenStreetMap (such as the Bruno Bock plant perimeter in Marschacht, OSM `way/23329897`) are stored inside the recursively scanned **`data/manual-zones/`** directory:
+Verified manual overlays (e.g., private thatched roofs, above-ground tanks, or industrial sites lacking chemical OSM subtags like `bruno-bock-marschacht.geojson`) live under **`data/manual-zones/`** and stay tracked in Git:
 
 ```text
 data/manual-zones/
 ├── Niedersachsen/
-│   ├── Landkreis Harburg/
-│   │   └── Samtgemeinde Elbmarsch/
-│   │       └── bruno-bock-marschacht.geojson
-│   └── Landkreis Lüneburg/
-│       ├── Samtgemeinde Bardowick/
-│       │   └── <descriptive-name>.geojson
-│       └── Samtgemeinde Scharnebeck/
-│           └── <descriptive-name>.geojson
-└── <optional-root-level>.geojson
+│   └── Landkreis Harburg/
+│       └── Samtgemeinde Elbmarsch/
+│           └── bruno-bock-marschacht.geojson
+├── Schleswig-Holstein/
+├── Hamburg/
+└── Bremen/
 ```
 
-### Folder & Validation Rules (`scripts/manual-zones-loader.ts`)
-
-- **Flexible folder hierarchy:** Every `.geojson` file (matched case-insensitively, e.g., `.geojson` or `.GeoJSON`) anywhere under `data/manual-zones/` is loaded recursively at any depth—including root-level files. Spaces and German umlauts (`ä`, `ö`, `ü`, `ß`) in directory and file names are supported, and paths are NFC-normalized and lexicographically sorted as POSIX paths for deterministic cross-platform builds.
-- **Folders are strictly organizational:** Categories and buffer radii are determined solely by each feature's `properties.categoryId`—never by folder names.
-- **Ignored files:** Dotfiles/dotfolders (`.gitkeep`, `.DS_Store`) and non-`.geojson` files (`.md`, `.txt`, `.json`) are automatically skipped.
-- **Strict validation & out-of-bounds warnings:** Both GeoJSON `FeatureCollection` and standalone `Feature` files are accepted. Malformed JSON, invalid geometries, or unknown `categoryId` values fail the build with the exact relative file path and feature index. Features falling completely outside the combined `boundary.geojson` emit a build warning with the file path rather than failing silently.
-
-### Drawing or Refining Geometries
-
-1. Open [geojson.io](https://geojson.io/) and trace a `Point` or outer `Polygon` (WGS84 / `EPSG:4326`).
-2. Save the `.geojson` file anywhere under `data/manual-zones/` with a valid `categoryId` (`thatch`, `fuel_biogas`, `chemical_industrial`, `sensitive_facilities`, `church`, `agriculture`, `green_roof`, or `nature_reserve`):
-
-```json
-{
-  "type": "FeatureCollection",
-  "features": [
-    {
-      "type": "Feature",
-      "properties": {
-        "categoryId": "thatch",
-        "note": "Verified thatched-roof cottage"
-      },
-      "geometry": {
-        "type": "Point",
-        "coordinates": [10.3942, 53.3018]
-      }
-    }
-  ]
-}
-```
-
-- Informational properties (`note`, `name`, `source`) may be kept in source files; only `{ "categoryId": "..." }` is emitted to `public/data/zones.geojson`.
-- Set `"alreadyBuffered": true` in `properties` only if a manual `Polygon` already represents the final buffered zone.
-- Run `bun run build:data`, verify with `bun run typecheck && bun run build`, and open a Pull Request including both your `data/manual-zones/...` file(s) and updated `public/data/` outputs.
+- Every `.geojson` file (case-insensitive) at any depth is loaded recursively by `scripts/manual-zones-loader.ts` (spaces and German umlauts supported; dotfiles and non-`.geojson` files ignored).
+- Folders are strictly organizational; `properties.categoryId` and the intersecting region's effective rule control buffering and styling.
+- Both `FeatureCollection` and standalone `Feature` files are validated strictly; out-of-bounds features are checked against the merged 4-state boundary during `--merge-only`.
 
 ---
 
-## 6. GitHub Pages Deployment & CI/CD Workflows
+## 5. CI/CD Workflows & Rolling `data-latest` Release
 
-### Enabling GitHub Pages
+### A. Automated Geodata Refresh (`.github/workflows/update-data.yml`)
 
-1. Navigate to **Settings → Pages** in the GitHub repository.
-2. Under **Build and deployment → Source**, select **GitHub Actions**.
-3. Push to `main` or manually trigger **Build and Deploy to GitHub Pages** ([`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml)).
+Runs monthly on the **1st at 04:15 UTC** (`cron: "15 4 1 * *"`) or via manual `workflow_dispatch`:
 
-#### Custom Domain Note (`NEXT_PUBLIC_BASE_PATH` & `NEXT_PUBLIC_SITE_URL`)
+1. **`build-state` matrix (`["hh", "hb", "sh", "ni"]`, 45m timeout):**
+   - Checks out the repo via manual SHA-256 Git checkout, installs `osmium-tool`, runs `bun run build:data -- --state=<state> --no-merge --cleanup-pbf`, and uploads `.cache/build-shards/<state>/` as a 1-day workflow artifact.
+   - Passing `--cleanup-pbf` deletes raw Geofabrik `.osm.pbf` files immediately after bbox clipping so runner SSD usage stays safely below GitHub Actions' ~14 GB limit.
+2. **`merge-and-publish` (`needs: build-state`, 30m timeout):**
+   - Restores/compiles pinned `felt/tippecanoe` (`v2.79.0`), downloads all 4 state shards, runs `bun run build:data -- --merge-only`, enforces size & region-count guardrails (`zones.pmtiles <= 100 MB`, total `<= 200 MB`, all 605 regions present), writes a summary to `$GITHUB_STEP_SUMMARY`, uploads the 4 assets to the rolling **`data-latest`** GitHub Release via `gh release upload ... --clobber`, and triggers **`deploy.yml`** automatically.
 
-By default, `.github/workflows/deploy.yml` builds with:
+### B. Static Site Deployment (`.github/workflows/deploy.yml`)
 
-```yaml
-NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
-NEXT_PUBLIC_SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
-```
+Triggered on push to `main`, manual `workflow_dispatch`, or automatically by `update-data.yml`:
 
-If deploying to a **custom root domain** (`/`), set `NEXT_PUBLIC_BASE_PATH` to `""` and `NEXT_PUBLIC_SITE_URL` to your custom `https://` origin in `.github/workflows/deploy.yml`.
-
-### Automated Geodata Refresh (`update-data.yml`)
-
-[`.github/workflows/update-data.yml`](./.github/workflows/update-data.yml) runs on the 1st of every month (and on manual `workflow_dispatch`) to rebuild `public/data/` from Overpass API:
-
-- **`delivery_mode: pr` (default):** Pushes updated files to `data/osm-update` and idempotently opens or updates a Pull Request via the GitHub CLI (`gh`).
-- **`delivery_mode: direct`:** Available on manual dispatch to commit and push updated geodata directly to `main`.
-
-**Required Repository Setting:** Under **Settings → Actions → General → Workflow permissions**, ensure **Allow GitHub Actions to create and approve pull requests** is enabled so `update-data.yml` can create PRs.
+1. Checks out the repo via manual SHA-256 checkout.
+2. Downloads `zones.pmtiles`, `admin.pmtiles`, `regions-index.json`, and `meta.json` from GitHub Release **`data-latest`** into `public/data/` (failing clearly if any asset is missing or empty).
+3. Runs `bun run typecheck` and `bun run build` with:
+   - `NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}` (set to `""` for a custom root domain)
+   - `NEXT_PUBLIC_SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}` (override for a custom domain)
+   - Optional commented-out `NEXT_PUBLIC_DATA_BASE_URL` for zero-code-change Cloudflare R2 offloading if peak traffic ever requires it.
+4. Verifies `out/data/*` exists and deploys `out/` to GitHub Pages.
 
 ---
 
-## 7. Git SHA-256 Repository Note
+## 6. Git SHA-256 Repository Note
 
 This repository uses Git's **SHA-256 object format** (`--object-format=sha256`).
 
-- **Why manual checkout is required:** Standard `actions/checkout` initializes a SHA-1 repository by default and attempts to fetch the 64-character commit hash directly (`fatal: couldn't find remote ref <64-char-sha256>`). Third-party Git/PR actions often make similar 40-character SHA-1 assumptions.
-- **How workflows handle SHA-256:** Both [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml) and [`.github/workflows/update-data.yml`](./.github/workflows/update-data.yml) run an inline `git init --object-format=sha256` + branch-ref `git fetch` step using a masked ephemeral HTTP authorization header (never persisted in `.git/config`), and `update-data.yml` uses the pre-installed GitHub CLI (`gh`) instead of third-party PR actions.
-- **Do not revert to `actions/checkout`:** Keep these manual SHA-256 checkout and `gh` CLI steps intact unless GitHub adds verified end-to-end SHA-256 support across runner actions.
+- **Why manual checkout is required:** Standard `actions/checkout` initializes a SHA-1 repository by default and fails when fetching a 64-character SHA-256 commit hash. Third-party Git/Release actions often carry similar 40-character SHA-1 assumptions.
+- **How workflows handle SHA-256:** Both [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml) and [`.github/workflows/update-data.yml`](./.github/workflows/update-data.yml) run an inline `git init --object-format=sha256` + ref-based `git fetch` using a masked ephemeral HTTP authorization header (never stored in `.git/config`), and release management uses the pre-installed GitHub CLI (`gh`).
+- **Do not revert to `actions/checkout`:** Keep the manual SHA-256 checkout and `gh` CLI steps intact unless GitHub provides verified end-to-end SHA-256 runner action support.

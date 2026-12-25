@@ -16,5 +16,16 @@ next-env.d.ts
 # Local unoptimized image sources & social preview exports
 assets-src/
 
+# Local Geofabrik PBF cache & build shards
+.cache/
+
+# Generated Hybrid PMTiles & JSON geodata (published via GitHub Release `data-latest`;
+# run `bun run fetch:data` or `bun run build:data` locally; `data/manual-zones/**` stays tracked)
+public/data/zones.pmtiles
+public/data/admin.pmtiles
+public/data/regions-index.json
+public/data/meta.json
+public/data/zones/
+
 # macOS & IDE
 .DS_Store

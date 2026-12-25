@@ -16,16 +16,29 @@ import {
 } from "@/components/molecules/ModalTabs";
 import { PrivateProjectCallout } from "@/components/molecules/PrivateProjectCallout";
 import { RadiusOriginCategoryRow } from "@/components/molecules/RadiusOriginCategoryRow";
-import { GERMAN_UI_COPY, ZONE_CATEGORIES } from "@/config/zones.config";
-import type { GeodataMeta } from "@/types/zones";
+import { RegionCombobox } from "@/components/molecules/RegionCombobox";
+import { RegionalNoticesList } from "@/components/molecules/RegionalNoticesList";
+import { MAP_CONFIG } from "@/config/map.config";
+import {
+  DEFAULT_ZONE_CATEGORIES,
+  GERMAN_UI_COPY,
+  getEffectiveZoneRulesForRegion,
+  isRegionId,
+  type RegionId,
+} from "@/config/rules.config";
+import type { RegionFocusTarget } from "@/lib/geo-queries";
+import type { GeodataMeta, RegionsIndex } from "@/types/zones";
 
 export interface InfoRulesModalProps {
   readonly isOpen: boolean;
   readonly onClose: () => void;
   readonly meta: GeodataMeta | null;
+  readonly regionsIndex: RegionsIndex | null;
+  readonly activeCenterRegionId: RegionId | null;
 }
 
 type InfoModalTabId = "general" | "radii";
+type RadiiRegionSelection = RegionId | "all";
 
 const MODAL_TABS: readonly ModalTabDefinition<InfoModalTabId>[] = [
   { id: "general", label: GERMAN_UI_COPY.modalTabGeneral },
@@ -33,6 +46,7 @@ const MODAL_TABS: readonly ModalTabDefinition<InfoModalTabId>[] = [
 ] as const;
 
 const MODAL_ID_PREFIX = "info-rules";
+const RADII_COMBOBOX_ID = "radii-region-combobox";
 
 function formatGermanTimestamp(isoString: string | undefined): string {
   if (!isoString) {
@@ -53,14 +67,21 @@ export function InfoRulesModal({
   isOpen,
   onClose,
   meta,
+  regionsIndex,
+  activeCenterRegionId,
 }: InfoRulesModalProps): JSX.Element | null {
   const [activeTab, setActiveTab] = useState<InfoModalTabId>("general");
+  const [selectedRadiiRegion, setSelectedRadiiRegion] =
+    useState<RadiiRegionSelection>("all");
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
+  // Pre-select the region currently under the map center/located position when opening
   useEffect(() => {
     if (!isOpen) {
       return;
     }
+    setSelectedRadiiRegion(activeCenterRegionId ?? "all");
+
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
         onClose();
@@ -68,18 +89,29 @@ export function InfoRulesModal({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [activeCenterRegionId, isOpen, onClose]);
 
   const handleSelectTab = useCallback((tabId: InfoModalTabId): void => {
     setActiveTab(tabId);
     scrollBodyRef.current?.scrollTo({ top: 0 });
   }, []);
 
+  const handleSelectRadiiTarget = useCallback(
+    (target: RegionFocusTarget): void => {
+      setSelectedRadiiRegion(isRegionId(target) ? target : "all");
+    },
+    [],
+  );
+
   if (!isOpen) {
     return null;
   }
 
   const formattedDate = formatGermanTimestamp(meta?.updatedAt);
+  const selectedRegionRules =
+    selectedRadiiRegion === "all"
+      ? null
+      : getEffectiveZoneRulesForRegion(selectedRadiiRegion);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
@@ -157,6 +189,8 @@ export function InfoRulesModal({
                 </ul>
               </div>
 
+              <RegionalNoticesList regionsIndex={regionsIndex} />
+
               <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-3.5">
                 <h3 className="text-xs font-bold text-amber-950">
                   {GERMAN_UI_COPY.modalDisclaimerHeading}
@@ -167,6 +201,26 @@ export function InfoRulesModal({
                 <p className="mt-2 text-xs leading-relaxed text-amber-900">
                   {GERMAN_UI_COPY.modalPrecautionaryNote}
                 </p>
+              </div>
+
+              <div className="flex items-start gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/80 p-3 text-xs text-slate-700">
+                <Icon
+                  name="locate"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-sky-600"
+                />
+                <div className="min-w-0 space-y-1">
+                  <p className="font-bold text-slate-900">
+                    {GERMAN_UI_COPY.modalGeolocationPrivacyHeading}
+                  </p>
+                  <p className="leading-relaxed text-slate-600">
+                    {GERMAN_UI_COPY.modalGeolocationPrivacyText}
+                  </p>
+                  {MAP_CONFIG.addressSearch.enabled && (
+                    <p className="leading-relaxed text-slate-500">
+                      {GERMAN_UI_COPY.addressSearchPrivacyNote}
+                    </p>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center gap-2.5 rounded-xl bg-slate-100/90 px-3.5 py-2.5 text-xs text-slate-600">
@@ -211,16 +265,46 @@ export function InfoRulesModal({
               </div>
 
               <div>
-                <h3 className="mb-2 text-xs font-bold tracking-wide text-slate-500 uppercase">
-                  {GERMAN_UI_COPY.radiiCategoriesHeading}
-                </h3>
-                <ul className="space-y-2">
-                  {ZONE_CATEGORIES.map((category) => (
-                    <RadiusOriginCategoryRow
-                      key={category.id}
-                      category={category}
+                <div className="mb-3 flex flex-col gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h3 className="text-xs font-bold tracking-wide text-slate-700 uppercase">
+                      {GERMAN_UI_COPY.radiiCategoriesHeading}
+                    </h3>
+                    <label
+                      htmlFor={RADII_COMBOBOX_ID}
+                      className="mt-0.5 block text-[11px] font-medium text-slate-500"
+                    >
+                      {GERMAN_UI_COPY.radiiRegionFilterLabel}
+                    </label>
+                  </div>
+
+                  <div className="w-full sm:w-64">
+                    <RegionCombobox
+                      inputId={RADII_COMBOBOX_ID}
+                      regionsIndex={regionsIndex}
+                      value={selectedRadiiRegion}
+                      onSelectTarget={handleSelectRadiiTarget}
+                      placeholder={GERMAN_UI_COPY.regionFilterPlaceholder}
+                      ariaLabel={GERMAN_UI_COPY.radiiRegionFilterLabel}
+                      maxResults={40}
                     />
-                  ))}
+                  </div>
+                </div>
+
+                <ul className="space-y-2">
+                  {selectedRegionRules
+                    ? selectedRegionRules.map((rule) => (
+                        <RadiusOriginCategoryRow
+                          key={`${rule.regionId}:${rule.categoryId}`}
+                          item={{ kind: "region", rule }}
+                        />
+                      ))
+                    : DEFAULT_ZONE_CATEGORIES.map((category) => (
+                        <RadiusOriginCategoryRow
+                          key={category.id}
+                          item={{ kind: "all", category }}
+                        />
+                      ))}
                 </ul>
               </div>
 

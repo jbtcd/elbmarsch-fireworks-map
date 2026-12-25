@@ -9,7 +9,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Hier kannst du veraltete oder fehlerhaft dargestellte Verbotszonen in den **Samtgemeinden Elbmarsch, Bardowick und Scharnebeck** melden (z. B. abgerissene Gebäude, falsche Einstufungen oder verschobene Flächen).
+        Hier kannst du veraltete oder fehlerhaft dargestellte Verbotszonen in **Niedersachsen, Schleswig-Holstein, Hamburg und Bremen** melden (z. B. abgerissene Gebäude, falsche Einstufungen oder verschobene Flächen).
 
         > **Hinweis zum Datenschutz:** Diese Meldung ist **öffentlich einsehbar**. Bitte gib **keine Namen oder privaten Kontaktdaten** von Eigentümern oder Anwohnern an.
 
@@ -39,29 +39,49 @@ body:
         - "Kirche (100 m)"
         - "Stall, Scheune oder landwirtschaftlicher Betrieb (100 m)"
         - "Haus mit Gründach (50 m)"
-        - "Naturschutzgebiet, Elbufer oder Waldrand (Fläche)"
+        - "Naturschutzgebiet, Uferzone oder Waldrand (Fläche)"
         - "Mehrere / unklar"
     validations:
       required: true
 
   - type: dropdown
+    id: state
+    attributes:
+      label: "Bundesland"
+      description: "In welchem Bundesland liegt die betroffene Fläche?"
+      options:
+        - "Niedersachsen"
+        - "Schleswig-Holstein"
+        - "Hamburg"
+        - "Bremen"
+        - "Grenzbereich / unsicher"
+    validations:
+      required: true
+
+  - type: input
+    id: district
+    attributes:
+      label: "Kreis / kreisfreie Stadt / Bezirk"
+      description: "Bitte nenne den Landkreis, Kreis, die Region Hannover, die kreisfreie Stadt oder den Hamburger Bezirk."
+      placeholder: "z. B. Landkreis Lüneburg, Kreis Stormarn, Bezirk Hamburg-Mitte, Stadt Bremerhaven"
+    validations:
+      required: true
+
+  - type: input
     id: municipality
     attributes:
-      label: "Samtgemeinde / Gebiet"
-      options:
-        - "Samtgemeinde Elbmarsch"
-        - "Samtgemeinde Bardowick"
-        - "Samtgemeinde Scharnebeck"
-        - "Grenzbereich / unsicher"
+      label: "Stadt / Gemeinde / Amt / Samtgemeinde"
+      description: "Bitte nenne die jeweilige Stadt, Gemeinde, das Amt, die Samtgemeinde oder den Stadtteil/Bezirk."
+      placeholder: "z. B. Samtgemeinde Scharnebeck, Amt Bargteheide-Land, Stadt Kiel"
     validations:
       required: true
 
   - type: input
     id: location
     attributes:
-      label: "Gemeinde/Ortsteil und Adresse oder Lagebeschreibung"
-      description: "Bitte nenne die Mitgliedsgemeinde bzw. den Ortsteil und die Straße (ggf. Hausnummer)."
-      placeholder: "z. B. Scharnebeck, Hauptstraße 5 oder Tespe, Elbuferstraße"
+      label: "Ortsteil und Adresse oder Lagebeschreibung"
+      description: "Bitte nenne den Ortsteil und die Straße (ggf. Hausnummer)."
+      placeholder: "z. B. Scharnebeck, Hauptstraße 5 oder Kiel, Musterweg 3"
     validations:
       required: true
 

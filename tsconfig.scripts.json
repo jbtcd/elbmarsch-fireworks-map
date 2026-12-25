@@ -21,7 +21,8 @@
   "include": [
     "scripts/**/*.ts",
     "src/config/**/*.ts",
-    "src/types/**/*.ts"
+    "src/types/**/*.ts",
+    "tests/**/*.ts"
   ],
   "exclude": ["node_modules", "out", ".next"]
 }

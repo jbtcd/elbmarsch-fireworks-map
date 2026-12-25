@@ -3,12 +3,17 @@
 import { type JSX, useEffect } from "react";
 import { Icon } from "@/components/atoms/Icon";
 import { ZoneReasonCard } from "@/components/molecules/ZoneReasonCard";
-import { GERMAN_UI_COPY } from "@/config/zones.config";
-import type { ZoneCategoryConfig } from "@/types/zones";
+import type { ZoneInspectStatus } from "@/components/organisms/HoverZoneTooltip";
+import {
+  type EffectiveZoneRule,
+  GERMAN_UI_COPY,
+} from "@/config/rules.config";
 
 export interface TappedZoneState {
-  readonly regionName: string | null;
-  readonly categories: readonly ZoneCategoryConfig[];
+  readonly regionName: string;
+  readonly status: ZoneInspectStatus;
+  readonly rules: readonly EffectiveZoneRule[];
+  readonly specialRegionalBanNotice?: string;
 }
 
 export interface MobileZoneSheetProps {
@@ -20,8 +25,12 @@ export function MobileZoneSheet({
   tappedState,
   onClose,
 }: MobileZoneSheetProps): JSX.Element | null {
+  const isVisible =
+    tappedState !== null &&
+    (tappedState.status !== "rules" || tappedState.rules.length > 0);
+
   useEffect(() => {
-    if (!tappedState || tappedState.categories.length === 0) {
+    if (!isVisible) {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent): void => {
@@ -31,16 +40,18 @@ export function MobileZoneSheet({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [tappedState, onClose]);
+  }, [isVisible, onClose]);
 
-  if (!tappedState || tappedState.categories.length === 0) {
+  if (!isVisible || !tappedState) {
     return null;
   }
 
   const headerLabel =
-    tappedState.categories.length > 1
-      ? `${GERMAN_UI_COPY.tooltipHeaderMultiple} (${tappedState.categories.length})`
-      : GERMAN_UI_COPY.tooltipHeaderSingle;
+    tappedState.status === "below_zoom"
+      ? tappedState.regionName
+      : tappedState.rules.length > 1
+        ? `${GERMAN_UI_COPY.tooltipHeaderMultiple} (${tappedState.rules.length})`
+        : GERMAN_UI_COPY.tooltipHeaderSingle;
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center">
@@ -58,12 +69,18 @@ export function MobileZoneSheet({
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300" />
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 text-sm font-bold text-red-700">
-              <Icon name="shieldAlert" className="h-4 w-4 shrink-0" />
-              <span>{headerLabel}</span>
-            </div>
-            {tappedState.regionName && (
-              <p className="mt-0.5 text-xs font-medium text-slate-500">
+            {tappedState.status === "rules" ? (
+              <>
+                <div className="flex items-center gap-2 text-sm font-bold text-red-700">
+                  <Icon name="shieldAlert" className="h-4 w-4 shrink-0" />
+                  <span>{headerLabel}</span>
+                </div>
+                <p className="mt-0.5 text-xs font-medium text-slate-500">
+                  {tappedState.regionName}
+                </p>
+              </>
+            ) : (
+              <p className="text-sm font-bold text-slate-900">
                 {tappedState.regionName}
               </p>
             )}
@@ -78,11 +95,26 @@ export function MobileZoneSheet({
           </button>
         </div>
 
-        <div className="max-h-[55vh] space-y-2.5 overflow-y-auto pr-1">
-          {tappedState.categories.map((category) => (
-            <ZoneReasonCard key={category.id} category={category} />
-          ))}
-        </div>
+        {tappedState.status === "below_zoom" ? (
+          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs font-medium text-slate-700">
+            <Icon name="zoomIn" className="h-4 w-4 shrink-0 text-slate-500" />
+            <span>{GERMAN_UI_COPY.hoverZoomInHint}</span>
+          </div>
+        ) : (
+          <div className="max-h-[55vh] space-y-2.5 overflow-y-auto pr-1">
+            {tappedState.specialRegionalBanNotice && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed font-medium text-amber-950">
+                {tappedState.specialRegionalBanNotice}
+              </div>
+            )}
+            {tappedState.rules.map((rule) => (
+              <ZoneReasonCard
+                key={`${rule.regionId}:${rule.categoryId}`}
+                rule={rule}
+              />
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

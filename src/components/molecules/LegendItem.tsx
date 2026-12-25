@@ -2,8 +2,12 @@ import type { JSX } from "react";
 import { ColorSwatch } from "@/components/atoms/ColorSwatch";
 import { DistanceBadge } from "@/components/atoms/DistanceBadge";
 import { Icon } from "@/components/atoms/Icon";
-import { formatLegendDistance } from "@/config/zones.config";
-import type { ZoneCategoryConfig, ZoneCategoryId } from "@/types/zones";
+import {
+  formatCategorySummaryBadge,
+  getCategoryBufferSummary,
+  type ZoneCategoryConfig,
+  type ZoneCategoryId,
+} from "@/config/rules.config";
 
 export interface LegendItemProps {
   readonly category: ZoneCategoryConfig;
@@ -17,6 +21,8 @@ export function LegendItem({
   onToggle,
 }: LegendItemProps): JSX.Element {
   const inputId = `legend-toggle-${category.id}`;
+  const summary = getCategoryBufferSummary(category.id);
+  const badgeLabel = formatCategorySummaryBadge(summary);
 
   return (
     <label
@@ -52,7 +58,7 @@ export function LegendItem({
           {category.label}
         </span>
       </span>
-      <DistanceBadge label={formatLegendDistance(category.bufferMeters)} />
+      <DistanceBadge label={badgeLabel} />
     </label>
   );
 }

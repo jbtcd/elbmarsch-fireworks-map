@@ -1,7 +1,7 @@
 {
-  "name": "Feuerwerksverbotszonen – Elbmarsch, Bardowick & Scharnebeck",
+  "name": "Feuerwerksverbotszonen – Norddeutschland (NI, SH, HH & HB)",
   "short_name": "Feuerwerk Karte",
-  "description": "Interaktive Orientierungskarte der Feuerwerksverbotszonen (Kat. F2) in den Samtgemeinden Elbmarsch, Bardowick und Scharnebeck.",
+  "description": "Interaktive Orientierungskarte der Feuerwerksverbotszonen (Kat. F2) für Niedersachsen, Schleswig-Holstein, Hamburg und Bremen.",
   "lang": "de",
   "start_url": "./",
   "scope": "./",

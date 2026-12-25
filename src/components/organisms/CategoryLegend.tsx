@@ -1,10 +1,16 @@
 "use client";
 
-import { type JSX, useEffect, useState } from "react";
+import { type JSX, useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/atoms/Icon";
 import { LegendItem } from "@/components/molecules/LegendItem";
-import { GERMAN_UI_COPY, ZONE_CATEGORIES } from "@/config/zones.config";
-import type { ZoneCategoryId } from "@/types/zones";
+import {
+  DEFAULT_ZONE_CATEGORIES,
+  formatCoverageHeadline,
+  formatCoverageSummary,
+  GERMAN_UI_COPY,
+  getCategoryBufferSummary,
+  type ZoneCategoryId,
+} from "@/config/rules.config";
 
 export interface CategoryLegendProps {
   readonly visibleIds: ReadonlySet<ZoneCategoryId>;
@@ -25,7 +31,24 @@ export function CategoryLegend({
     }
   }, []);
 
-  const allSelected = visibleIds.size === ZONE_CATEGORIES.length;
+  // Omit categories disabled in every region
+  const activeCategories = useMemo(
+    () =>
+      DEFAULT_ZONE_CATEGORIES.filter(
+        (category) => getCategoryBufferSummary(category.id).enabledInAny,
+      ),
+    [],
+  );
+
+  const visibleActiveCount = activeCategories.filter((c) =>
+    visibleIds.has(c.id),
+  ).length;
+  const allSelected =
+    activeCategories.length > 0 &&
+    visibleActiveCount === activeCategories.length;
+
+  const coverageSummary = formatCoverageSummary();
+  const coverageHeadline = formatCoverageHeadline();
 
   return (
     <aside
@@ -45,7 +68,7 @@ export function CategoryLegend({
             {GERMAN_UI_COPY.legendTitle}
           </span>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-            {visibleIds.size}/{ZONE_CATEGORIES.length}
+            {visibleActiveCount}/{activeCategories.length}
           </span>
         </span>
         <Icon
@@ -56,11 +79,17 @@ export function CategoryLegend({
 
       {isOpen && (
         <div className="border-t border-slate-200/80 px-2 pt-1.5 pb-2.5">
-          <div className="mb-1 flex justify-end px-2">
+          <div className="mb-1 flex items-center justify-between gap-2 px-2">
+            <span
+              className="truncate text-[10px] font-medium text-slate-500"
+              title={coverageHeadline}
+            >
+              {coverageSummary}
+            </span>
             <button
               type="button"
               onClick={() => onSetAllCategories(!allSelected)}
-              className="cursor-pointer text-[11px] font-semibold text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline"
+              className="shrink-0 cursor-pointer text-[11px] font-semibold text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline"
             >
               {allSelected
                 ? GERMAN_UI_COPY.legendHideAll
@@ -68,8 +97,12 @@ export function CategoryLegend({
             </button>
           </div>
 
-          <div className="max-h-[48vh] space-y-0.5 overflow-y-auto pr-0.5">
-            {ZONE_CATEGORIES.map((category) => (
+          <p className="mb-1.5 truncate px-2 text-[10px] text-slate-400">
+            {coverageHeadline}
+          </p>
+
+          <div className="max-h-[46vh] space-y-0.5 overflow-y-auto pr-0.5">
+            {activeCategories.map((category) => (
               <LegendItem
                 key={category.id}
                 category={category}

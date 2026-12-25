@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import { Icon } from "@/components/atoms/Icon";
 import { SITE_CONFIG } from "@/config/site.config";
-import { GERMAN_UI_COPY } from "@/config/zones.config";
+import { GERMAN_UI_COPY } from "@/config/rules.config";
 
 export interface GithubFeedbackCardProps {
   readonly compact?: boolean;

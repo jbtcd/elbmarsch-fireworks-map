@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { Icon } from "@/components/atoms/Icon";
-import { GERMAN_UI_COPY } from "@/config/zones.config";
+import { GERMAN_UI_COPY } from "@/config/rules.config";
 
 export function PrivateProjectCallout(): JSX.Element {
   return (

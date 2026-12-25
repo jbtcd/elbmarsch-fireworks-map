@@ -3,12 +3,14 @@
 import {
   type JSX,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import type { RegionFocusTarget } from "@/components/molecules/RegionQuickJump";
+import type {
+  AddressSearchHit,
+  RegionFocusTarget,
+} from "@/components/molecules/RegionQuickJump";
 import { TopControlBar } from "@/components/molecules/TopControlBar";
 import { CategoryLegend } from "@/components/organisms/CategoryLegend";
 import {
@@ -24,15 +26,21 @@ import {
   MobileZoneSheet,
   type TappedZoneState,
 } from "@/components/organisms/MobileZoneSheet";
-import { ZONE_CATEGORIES } from "@/config/zones.config";
-import { withBasePath } from "@/lib/base-path";
-import type { GeodataMeta, ZoneCategoryId } from "@/types/zones";
+import {
+  DEFAULT_ZONE_CATEGORIES,
+  getCategoryBufferSummary,
+  type RegionId,
+  type ZoneCategoryId,
+} from "@/config/rules.config";
+import type { GeodataMeta, RegionsIndex } from "@/types/zones";
 
 export function MapExplorerTemplate(): JSX.Element {
   const defaultVisibleSet = useMemo(
     () =>
       new Set<ZoneCategoryId>(
-        ZONE_CATEGORIES.filter((c) => c.defaultVisible).map((c) => c.id),
+        DEFAULT_ZONE_CATEGORIES.filter(
+          (c) => c.defaultVisible && getCategoryBufferSummary(c.id).enabledInAny,
+        ).map((c) => c.id),
       ),
     [],
   );
@@ -41,30 +49,15 @@ export function MapExplorerTemplate(): JSX.Element {
     useState<ReadonlySet<ZoneCategoryId>>(defaultVisibleSet);
   const [activeRegionTarget, setActiveRegionTarget] =
     useState<RegionFocusTarget>("all");
+  const [activeCenterRegionId, setActiveCenterRegionId] =
+    useState<RegionId | null>(null);
   const [hoverState, setHoverState] = useState<HoverTooltipState | null>(null);
   const [tappedState, setTappedState] = useState<TappedZoneState | null>(null);
   const [isInfoOpen, setIsInfoOpen] = useState<boolean>(false);
   const [meta, setMeta] = useState<GeodataMeta | null>(null);
+  const [regionsIndex, setRegionsIndex] = useState<RegionsIndex | null>(null);
 
   const mapHandleRef = useRef<FireworksMapHandle | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    fetch(withBasePath("/data/meta.json"))
-      .then((res) => (res.ok ? (res.json() as Promise<GeodataMeta>) : null))
-      .then((data) => {
-        if (active && data) {
-          setMeta(data);
-        }
-      })
-      .catch(() => {
-        // Non-critical metadata fetch; modal displays fallback date if absent.
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const handleToggleCategory = useCallback((categoryId: ZoneCategoryId) => {
     setVisibleCategoryIds((prev) => {
@@ -80,13 +73,24 @@ export function MapExplorerTemplate(): JSX.Element {
 
   const handleSetAllCategories = useCallback((visible: boolean) => {
     setVisibleCategoryIds(
-      visible ? new Set(ZONE_CATEGORIES.map((c) => c.id)) : new Set(),
+      visible
+        ? new Set(
+            DEFAULT_ZONE_CATEGORIES.filter(
+              (c) => getCategoryBufferSummary(c.id).enabledInAny,
+            ).map((c) => c.id),
+          )
+        : new Set(),
     );
   }, []);
 
   const handleSelectRegionTarget = useCallback((target: RegionFocusTarget) => {
     setActiveRegionTarget(target);
     mapHandleRef.current?.focusRegion(target);
+  }, []);
+
+  const handleSelectAddress = useCallback((hit: AddressSearchHit) => {
+    setActiveRegionTarget("all");
+    mapHandleRef.current?.flyToCoordinate(hit.lng, hit.lat);
   }, []);
 
   const handleResetView = useCallback(() => {
@@ -113,13 +117,18 @@ export function MapExplorerTemplate(): JSX.Element {
         visibleCategoryIds={visibleCategoryIds}
         onHoverChange={setHoverState}
         onTapZone={setTappedState}
+        onMetaLoaded={setMeta}
+        onRegionsIndexLoaded={setRegionsIndex}
+        onActiveRegionChange={setActiveCenterRegionId}
       />
 
       <TopControlBar
+        regionsIndex={regionsIndex}
         onOpenInfo={handleOpenInfo}
         onResetView={handleResetView}
         activeRegionTarget={activeRegionTarget}
         onSelectRegionTarget={handleSelectRegionTarget}
+        onSelectAddress={handleSelectAddress}
       />
 
       <CategoryLegend
@@ -139,6 +148,8 @@ export function MapExplorerTemplate(): JSX.Element {
         isOpen={isInfoOpen}
         onClose={handleCloseInfo}
         meta={meta}
+        regionsIndex={regionsIndex}
+        activeCenterRegionId={activeCenterRegionId}
       />
     </main>
   );

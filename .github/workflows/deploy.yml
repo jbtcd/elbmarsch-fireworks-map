@@ -64,6 +64,37 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Download geodata from GitHub Release (data-latest)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p public/data
+
+          if ! gh release view data-latest --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "::error::GitHub Release 'data-latest' does not exist yet. Run the 'Refresh OpenStreetMap Geodata' workflow first to publish geodata assets."
+            exit 1
+          fi
+
+          gh release download data-latest \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern "zones.pmtiles" \
+            --pattern "admin.pmtiles" \
+            --pattern "regions-index.json" \
+            --pattern "meta.json" \
+            --dir public/data \
+            --clobber
+
+          for asset in zones.pmtiles admin.pmtiles regions-index.json meta.json; do
+            if [ ! -s "public/data/${asset}" ]; then
+              echo "::error::Missing or empty geodata asset: public/data/${asset}"
+              exit 1
+            fi
+          done
+
+          ls -lh public/data/
+
       - name: Run TypeScript typecheck
         run: bun run typecheck
 
@@ -73,7 +104,22 @@ jobs:
           NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
           # Override NEXT_PUBLIC_SITE_URL (e.g. "https://example.de") when switching to a custom domain
           NEXT_PUBLIC_SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          # Optional opt-in: offload PMTiles & JSON reads to an external range-capable CDN/R2 bucket
+          # (zero frontend code changes required — defaults to Same-Origin /data/ on GitHub Pages)
+          # NEXT_PUBLIC_DATA_BASE_URL: https://tiles.example.de
         run: bun run build
+
+      - name: Verify exported geodata assets in out/data/
+        shell: bash
+        run: |
+          set -euo pipefail
+          for asset in zones.pmtiles admin.pmtiles regions-index.json meta.json; do
+            if [ ! -s "out/data/${asset}" ]; then
+              echo "::error::Missing or empty exported geodata asset: out/data/${asset}"
+              exit 1
+            fi
+          done
+          ls -lh out/data/
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

@@ -9,9 +9,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Vielen Dank für deine Mithilfe! Mit diesem Formular kannst du fehlende Objekte oder Flächen in den **Samtgemeinden Elbmarsch, Bardowick und Scharnebeck** melden.
+        Vielen Dank für deine Mithilfe! Mit diesem Formular kannst du fehlende Objekte oder Flächen in **Niedersachsen, Schleswig-Holstein, Hamburg und Bremen** melden.
 
-        > **Hinweis zum Datenschutz:** Diese Meldung ist **öffentlich einsehbar**. Bitte trage **keine Namen, Telefonnummern oder privaten Details von Eigentümern/Anwohnern** ein – Gemeinde/Ortsteil, Straße und Art des Objekts reichen aus.
+        > **Hinweis zum Datenschutz:** Diese Meldung ist **öffentlich einsehbar**. Bitte trage **keine Namen, Telefonnummern oder privaten Details von Eigentümern/Anwohnern** ein – Bundesland, Kreis/Bezirk, Kommune, Straße und Art des Objekts reichen aus.
 
   - type: dropdown
     id: category
@@ -26,29 +26,49 @@ body:
         - "Kirche (100 m)"
         - "Stall, Scheune oder landwirtschaftlicher Betrieb (100 m)"
         - "Haus mit Gründach (50 m)"
-        - "Naturschutzgebiet, Elbufer oder Waldrand (Fläche)"
+        - "Naturschutzgebiet, Uferzone oder Waldrand (Fläche)"
         - "Sonstiges / unsicher"
     validations:
       required: true
 
   - type: dropdown
+    id: state
+    attributes:
+      label: "Bundesland"
+      description: "In welchem Bundesland liegt das Objekt oder die Fläche?"
+      options:
+        - "Niedersachsen"
+        - "Schleswig-Holstein"
+        - "Hamburg"
+        - "Bremen"
+        - "Grenzbereich / unsicher"
+    validations:
+      required: true
+
+  - type: input
+    id: district
+    attributes:
+      label: "Kreis / kreisfreie Stadt / Bezirk"
+      description: "Bitte nenne den Landkreis, Kreis, die Region Hannover, die kreisfreie Stadt oder den Hamburger Bezirk."
+      placeholder: "z. B. Landkreis Harburg, Kreis Nordfriesland, Bezirk Altona, Stadt Bremen"
+    validations:
+      required: true
+
+  - type: input
     id: municipality
     attributes:
-      label: "Samtgemeinde / Gebiet"
-      options:
-        - "Samtgemeinde Elbmarsch"
-        - "Samtgemeinde Bardowick"
-        - "Samtgemeinde Scharnebeck"
-        - "Grenzbereich / unsicher"
+      label: "Stadt / Gemeinde / Amt / Samtgemeinde"
+      description: "Bitte nenne die jeweilige Stadt, Gemeinde, das Amt, die Samtgemeinde oder den Stadtteil/Bezirk."
+      placeholder: "z. B. Samtgemeinde Elbmarsch, Amt Hohe Elbgeest, Gemeinde Sylt, Hansestadt Lüneburg"
     validations:
       required: true
 
   - type: input
     id: location
     attributes:
-      label: "Gemeinde/Ortsteil und Adresse oder Lagebeschreibung"
-      description: "Bitte nenne die Mitgliedsgemeinde bzw. den Ortsteil und die Straße (ggf. Hausnummer) oder eine eindeutige Lagebeschreibung."
-      placeholder: "z. B. Bardowick, Musterstraße 12 oder Brietlingen, gegenüber der Bushaltestelle"
+      label: "Ortsteil und Adresse oder Lagebeschreibung"
+      description: "Bitte nenne den Ortsteil und die Straße (ggf. Hausnummer) oder eine eindeutige Lagebeschreibung."
+      placeholder: "z. B. Marschacht, Musterstraße 12 oder Westerland, gegenüber der Bushaltestelle"
     validations:
       required: true
 
@@ -57,7 +77,7 @@ body:
     attributes:
       label: "Koordinaten (optional, aber sehr hilfreich)"
       description: "In Google Maps, Apple Karten oder OpenStreetMap per Rechtsklick/Gedrückthalten kopieren."
-      placeholder: "z. B. 53.3012, 10.3934"
+      placeholder: "z. B. 53.3950, 10.4190"
     validations:
       required: false
 

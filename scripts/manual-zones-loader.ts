@@ -1,8 +1,12 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Feature, GeoJsonProperties, Geometry } from "geojson";
-import { isZoneCategoryId, ZONE_CATEGORIES } from "../src/config/zones.config";
-import type { ManualZoneFileMeta, ZoneCategoryId } from "../src/types/zones";
+import {
+  DEFAULT_ZONE_CATEGORIES,
+  isZoneCategoryId,
+  type ZoneCategoryId,
+} from "../src/config/rules.config";
+import type { ManualZoneFileMeta } from "../src/types/zones";
 
 export interface LoadedManualFeature {
   readonly feature: Feature<Geometry, GeoJsonProperties>;
@@ -165,7 +169,7 @@ export async function loadManualZonesDirectory(
   manualZonesDir: string,
 ): Promise<LoadedManualZonesResult> {
   const byCategory = Object.fromEntries(
-    ZONE_CATEGORIES.map((category) => [
+    DEFAULT_ZONE_CATEGORIES.map((category) => [
       category.id,
       [] as LoadedManualFeature[],
     ]),
