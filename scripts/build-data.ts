@@ -67,6 +67,8 @@ import {
   DEFAULT_BUILD_SHARDS_DIR_RELATIVE,
   DEFAULT_GEOFABRIK_CACHE_DIR_RELATIVE,
   GEOFABRIK_EXTRACTS,
+  resolveExtractIdsForState,
+  STATE_BUILD_EXTRACT_CONFIG,
   STUDY_AREA_SAFETY_BBOX,
 } from "../src/config/data-source.config";
 import { MAP_CONFIG } from "../src/config/map.config";
@@ -150,8 +152,29 @@ const BBOX_PREFILTER_MARGIN_METERS = 60;
 const DISTRICT_CLIP_EXTRA_METERS = 300;
 const ADMIN_BOUNDARY_FILTER_EXPRESSION = "r/boundary=administrative";
 
-const ZONES_PMTILES_SOFT_WARN_BYTES = 80 * 1024 * 1024;
-const ZONES_PMTILES_HARD_LIMIT_BYTES = 150 * 1024 * 1024;
+/**
+ * Computes dynamic PMTiles size guardrails that stay tight for the initial
+ * 4-state Northern Germany footprint (80 MB soft / 150 MB hard) while scaling
+ * smoothly up to full 16-state Germany (~550 MB soft / 900 MB hard).
+ * Override explicitly via `ZONES_PMTILES_MAX_MB` if needed.
+ */
+function getZonesPmTilesSizeGuardrails(stateCount: number): {
+  readonly softWarnBytes: number;
+  readonly hardLimitBytes: number;
+} {
+  const envHardMb = Number(process.env.ZONES_PMTILES_MAX_MB ?? "");
+  const defaultHardMb =
+    stateCount <= 4
+      ? 150
+      : Math.min(900, Math.round(150 + (stateCount - 4) * 62.5));
+  const hardMb =
+    Number.isFinite(envHardMb) && envHardMb > 0 ? envHardMb : defaultHardMb;
+  const softMb = stateCount <= 4 ? 80 : Math.round(hardMb * 0.65);
+  return {
+    softWarnBytes: softMb * 1024 * 1024,
+    hardLimitBytes: hardMb * 1024 * 1024,
+  };
+}
 
 const PROJECT_ROOT = process.cwd();
 const MANUAL_ZONES_DIR = path.join(PROJECT_ROOT, "data", "manual-zones");
@@ -185,38 +208,7 @@ const DISTRICT_WORKER_CONCURRENCY = Math.min(
 );
 
 /**
- * Per-state Geofabrik extract dependencies and bounding boxes (including
- * cross-border buffer margins) so single-state builds only slice relevant PBFs.
- */
-const STATE_EXTRACT_CONFIG: Readonly<
-  Record<
-    StateId,
-    {
-      readonly extractIds: readonly string[];
-      readonly clipBbox: readonly [number, number, number, number];
-    }
-  >
-> = {
-  hh: {
-    extractIds: ["hamburg", "niedersachsen", "schleswig-holstein"],
-    clipBbox: [8.0, 53.32, 10.42, 54.08],
-  },
-  hb: {
-    extractIds: ["niedersachsen"],
-    clipBbox: [8.38, 52.95, 9.1, 53.68],
-  },
-  sh: {
-    extractIds: ["schleswig-holstein", "hamburg", "niedersachsen"],
-    clipBbox: [7.72, 53.3, 11.45, 55.15],
-  },
-  ni: {
-    extractIds: ["niedersachsen", "hamburg", "schleswig-holstein"],
-    clipBbox: [6.45, 51.15, 11.75, 54.1],
-  },
-} as const;
-
-/**
- * Automated INSIDE coverage verification probes across HH, HB, SH & NI.
+ * Automated INSIDE coverage verification probes across all 16 German states.
  * Every point belonging to an active merged state MUST lie inside `boundary`
  * and outside `mask` (catching enclaves, islands, and missing districts).
  */
@@ -257,22 +249,84 @@ const INSIDE_COVERAGE_PROBES: readonly {
   { stateId: "ni", name: "Soltau", coordinates: [9.8449, 53.0038] },
   { stateId: "ni", name: "Rotenburg (Wümme)", coordinates: [9.371, 53.122] },
   { stateId: "ni", name: "Tespe", coordinates: [10.4227, 53.3951] },
+  // Berlin (BE)
+  { stateId: "be", name: "Berlin-Mitte", coordinates: [13.405, 52.52] },
+  { stateId: "be", name: "Berlin-Spandau", coordinates: [13.2003, 52.5351] },
+  // Brandenburg (BB)
+  { stateId: "bb", name: "Potsdam", coordinates: [13.0645, 52.3906] },
+  { stateId: "bb", name: "Cottbus", coordinates: [14.3329, 51.7563] },
+  // Mecklenburg-Vorpommern (MV)
+  { stateId: "mv", name: "Schwerin", coordinates: [11.4012, 53.6355] },
+  { stateId: "mv", name: "Rostock", coordinates: [12.0991, 54.0924] },
+  { stateId: "mv", name: "Bergen auf Rügen", coordinates: [13.4316, 54.4167] },
+  // Sachsen-Anhalt (ST)
+  { stateId: "st", name: "Magdeburg", coordinates: [11.6276, 52.1205] },
+  { stateId: "st", name: "Halle (Saale)", coordinates: [11.9688, 51.4828] },
+  // Sachsen (SN)
+  { stateId: "sn", name: "Dresden", coordinates: [13.7373, 51.0504] },
+  { stateId: "sn", name: "Leipzig", coordinates: [12.3731, 51.3397] },
+  // Thüringen (TH)
+  { stateId: "th", name: "Erfurt", coordinates: [11.0299, 50.9848] },
+  { stateId: "th", name: "Jena", coordinates: [11.5892, 50.9271] },
+  // Nordrhein-Westfalen (NW)
+  { stateId: "nw", name: "Düsseldorf", coordinates: [6.7735, 51.2277] },
+  { stateId: "nw", name: "Köln", coordinates: [6.9603, 50.9375] },
+  { stateId: "nw", name: "Münster", coordinates: [7.6261, 51.9607] },
+  // Hessen (HE)
+  { stateId: "he", name: "Frankfurt am Main", coordinates: [8.6821, 50.1109] },
+  { stateId: "he", name: "Kassel", coordinates: [9.4797, 51.3127] },
+  // Rheinland-Pfalz (RP)
+  { stateId: "rp", name: "Mainz", coordinates: [8.2473, 49.9929] },
+  { stateId: "rp", name: "Trier", coordinates: [6.6371, 49.7499] },
+  // Saarland (SL)
+  { stateId: "sl", name: "Saarbrücken", coordinates: [6.9969, 49.2402] },
+  // Baden-Württemberg (BW)
+  { stateId: "bw", name: "Stuttgart", coordinates: [9.1829, 48.7758] },
+  { stateId: "bw", name: "Freiburg im Breisgau", coordinates: [7.8421, 47.999] },
+  // Bayern (BY)
+  { stateId: "by", name: "München", coordinates: [11.582, 48.1351] },
+  { stateId: "by", name: "Nürnberg", coordinates: [11.0767, 49.4521] },
 ] as const;
 
 /**
- * Automated OUTSIDE coverage verification probes beyond the 4-state perimeter.
- * Every point MUST remain outside `boundary` and covered by `mask`.
+ * Automated OUTSIDE coverage verification probes beyond the active perimeter.
+ * International points are always outside Germany; domestic border cities are
+ * checked as outside only while their respective federal state is not active.
  */
 const OUTSIDE_COVERAGE_PROBES: readonly {
   readonly name: string;
   readonly coordinates: readonly [number, number];
+  readonly excludedWhenStateActive?: StateId;
 }[] = [
   { name: "Padborg (Dänemark)", coordinates: [9.3583, 54.826] },
-  { name: "Schwerin (Mecklenburg-Vorpommern)", coordinates: [11.4012, 53.6355] },
-  { name: "Magdeburg (Sachsen-Anhalt)", coordinates: [11.6276, 52.1205] },
-  { name: "Kassel (Hessen)", coordinates: [9.4797, 51.3127] },
-  { name: "Münster (NRW)", coordinates: [7.6261, 51.9607] },
   { name: "Groningen (Niederlande)", coordinates: [6.5665, 53.2194] },
+  { name: "Szczecin (Polen)", coordinates: [14.5528, 53.4285] },
+  { name: "Liberec (Tschechien)", coordinates: [15.0543, 50.7663] },
+  { name: "Salzburg (Österreich)", coordinates: [13.055, 47.8095] },
+  { name: "Basel (Schweiz)", coordinates: [7.5886, 47.5596] },
+  { name: "Strasbourg (Frankreich)", coordinates: [7.7521, 48.5734] },
+  { name: "Luxembourg (Luxemburg)", coordinates: [6.1319, 49.6116] },
+  { name: "Liège (Belgien)", coordinates: [5.5797, 50.6326] },
+  {
+    name: "Schwerin (Mecklenburg-Vorpommern)",
+    coordinates: [11.4012, 53.6355],
+    excludedWhenStateActive: "mv",
+  },
+  {
+    name: "Magdeburg (Sachsen-Anhalt)",
+    coordinates: [11.6276, 52.1205],
+    excludedWhenStateActive: "st",
+  },
+  {
+    name: "Kassel (Hessen)",
+    coordinates: [9.4797, 51.3127],
+    excludedWhenStateActive: "he",
+  },
+  {
+    name: "Münster (NRW)",
+    coordinates: [7.6261, 51.9607],
+    excludedWhenStateActive: "nw",
+  },
 ] as const;
 
 interface UnionDiagnostics {
@@ -872,7 +926,13 @@ function verifyMaskAndBoundaryIntegrity(
     }
   }
 
-  for (const probe of OUTSIDE_COVERAGE_PROBES) {
+  const activeOutsideProbes = OUTSIDE_COVERAGE_PROBES.filter(
+    (probe) =>
+      !probe.excludedWhenStateActive ||
+      !activeStates.has(probe.excludedWhenStateActive),
+  );
+
+  for (const probe of activeOutsideProbes) {
     const pt = point([probe.coordinates[0], probe.coordinates[1]]);
     if (
       booleanPointInPolygon(pt, mergedBoundary, {
@@ -899,7 +959,7 @@ function verifyMaskAndBoundaryIntegrity(
   }
 
   console.log(
-    `  -> Verified ${regionFeatures.length} covered regions, ${activeProbes.length} INSIDE probe(s) & ${OUTSIDE_COVERAGE_PROBES.length} OUTSIDE probe(s) (100% PASS).`,
+    `  -> Verified ${regionFeatures.length} covered regions, ${activeProbes.length} INSIDE probe(s) & ${activeOutsideProbes.length} OUTSIDE probe(s) (100% PASS).`,
   );
 }
 
@@ -1447,7 +1507,7 @@ function resolveRegionBoundaries(
 
     if (
       !boundaryFeature &&
-      (region.kind === "samtgemeinde" || region.kind === "amt") &&
+      region.osmAdminLevel === "7" &&
       region.fallbackMunicipalities.length > 0
     ) {
       const expectedNames = new Set(region.fallbackMunicipalities);
@@ -2410,9 +2470,11 @@ async function buildStateShard(
   const stateShardDir = path.join(BUILD_SHARDS_DIR, stateId);
   await mkdir(stateShardDir, { recursive: true });
 
-  const stateCfg = STATE_EXTRACT_CONFIG[stateId];
+  const activeStates = Array.from(new Set(REGIONS.map((r) => r.stateId)));
+  const stateCfg = STATE_BUILD_EXTRACT_CONFIG[stateId];
+  const stateExtractIds = resolveExtractIdsForState(stateId, activeStates);
   const stateExtracts = extracts.filter((e) =>
-    stateCfg.extractIds.includes(e.config.id),
+    stateExtractIds.includes(e.config.id),
   );
   if (stateExtracts.length === 0) {
     throw new Error(`No matching Geofabrik extracts configured for state "${stateId}".`);
@@ -3110,14 +3172,17 @@ async function mergeShardsToHybridPmTiles(
       `  -> zones.pmtiles : ${(zonesPmTilesRes.outputBytes / 1024).toFixed(1)} KB (${((Date.now() - zonesTileStart) / 1000).toFixed(1)}s)`,
     );
 
-    if (zonesPmTilesRes.outputBytes > ZONES_PMTILES_HARD_LIMIT_BYTES) {
+    const { softWarnBytes, hardLimitBytes } = getZonesPmTilesSizeGuardrails(
+      targetStates.length,
+    );
+    if (zonesPmTilesRes.outputBytes > hardLimitBytes) {
       throw new Error(
-        `zones.pmtiles (${formatMegabytes(zonesPmTilesRes.outputBytes)}) exceeded hard guardrail of ${formatMegabytes(ZONES_PMTILES_HARD_LIMIT_BYTES)}!`,
+        `zones.pmtiles (${formatMegabytes(zonesPmTilesRes.outputBytes)}) exceeded hard guardrail of ${formatMegabytes(hardLimitBytes)}!`,
       );
     }
-    if (zonesPmTilesRes.outputBytes > ZONES_PMTILES_SOFT_WARN_BYTES) {
+    if (zonesPmTilesRes.outputBytes > softWarnBytes) {
       console.warn(
-        `  [WARN] zones.pmtiles (${formatMegabytes(zonesPmTilesRes.outputBytes)}) exceeded soft warning threshold of ${formatMegabytes(ZONES_PMTILES_SOFT_WARN_BYTES)}.`,
+        `  [WARN] zones.pmtiles (${formatMegabytes(zonesPmTilesRes.outputBytes)}) exceeded soft warning threshold of ${formatMegabytes(softWarnBytes)}.`,
       );
     }
 
@@ -3462,8 +3527,9 @@ async function main(): Promise<void> {
     return;
   }
 
+  const activeStates = Array.from(new Set(REGIONS.map((r) => r.stateId)));
   const neededExtractIds = new Set<string>(
-    targetStates.flatMap((sid) => STATE_EXTRACT_CONFIG[sid].extractIds),
+    targetStates.flatMap((sid) => resolveExtractIdsForState(sid, activeStates)),
   );
   const requiredExtracts = GEOFABRIK_EXTRACTS.filter((e) =>
     neededExtractIds.has(e.id),

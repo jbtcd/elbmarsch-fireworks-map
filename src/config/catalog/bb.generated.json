@@ -1,0 +1,10 @@
+{
+  "stateId": "bb",
+  "stateName": "Brandenburg",
+  "arsPrefix": "12",
+  "osmExtractFilename": "brandenburg-latest.osm.pbf",
+  "osmTimestamp": null,
+  "districtCount": 0,
+  "regionCount": 0,
+  "regions": []
+}

@@ -1,0 +1,10 @@
+{
+  "stateId": "rp",
+  "stateName": "Rheinland-Pfalz",
+  "arsPrefix": "07",
+  "osmExtractFilename": "rheinland-pfalz-latest.osm.pbf",
+  "osmTimestamp": null,
+  "districtCount": 0,
+  "regionCount": 0,
+  "regions": []
+}

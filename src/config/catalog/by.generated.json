@@ -1,0 +1,10 @@
+{
+  "stateId": "by",
+  "stateName": "Freistaat Bayern",
+  "arsPrefix": "09",
+  "osmExtractFilename": "bayern-latest.osm.pbf",
+  "osmTimestamp": null,
+  "districtCount": 0,
+  "regionCount": 0,
+  "regions": []
+}

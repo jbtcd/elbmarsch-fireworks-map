@@ -10,7 +10,7 @@
  * under `src/config/catalog/<state>.generated.json`.
  */
 
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -32,7 +32,11 @@ import {
   type OsmAdminLevel,
   type RegionKind,
 } from "../src/config/catalog/ni-initial.catalog";
-import { DEFAULT_GEOFABRIK_CACHE_DIR_RELATIVE } from "../src/config/data-source.config";
+import {
+  DEFAULT_GEOFABRIK_CACHE_DIR_RELATIVE,
+  GEOFABRIK_EXTRACT_BY_ID,
+  PRIMARY_EXTRACT_ID_BY_STATE,
+} from "../src/config/data-source.config";
 import {
   getStateById,
   isStateId,
@@ -51,7 +55,7 @@ import {
   bboxesOverlap2D,
   classifyDistrictKind,
   classifyRegionKind,
-  filterHamburgBezirke,
+  filterCityStateBezirke,
   formatDistrictShortLabel,
   formatRegionDisplayName,
   type GeneratedRegionCatalogEntry,
@@ -69,20 +73,27 @@ const GEOFABRIK_CACHE_DIR = process.env.GEOFABRIK_CACHE_DIR?.trim()
   : path.join(PROJECT_ROOT, DEFAULT_GEOFABRIK_CACHE_DIR_RELATIVE);
 
 const HAMBURG_STATE_RELATION_ID = 62782;
+const BERLIN_STATE_RELATION_ID = 62422;
 /** Neuwerk island coordinate [lng, lat] — must be inside Hamburg-Mitte (r28971). */
 const NEUWERK_PROBE: readonly [number, number] = [8.4992, 53.9219];
+/** Berlin-Mitte coordinate [lng, lat] — must be inside Bezirk Mitte. */
+const BERLIN_MITTE_PROBE: readonly [number, number] = [13.405, 52.52];
 
-const STATE_EXTRACT_FILENAMES: Readonly<Record<StateId, string>> = {
-  hh: "hamburg-latest.osm.pbf",
-  hb: "niedersachsen-latest.osm.pbf",
-  sh: "schleswig-holstein-latest.osm.pbf",
-  ni: "niedersachsen-latest.osm.pbf",
-} as const;
+function getExtractFilenameForState(stateId: StateId): string {
+  const extractId = PRIMARY_EXTRACT_ID_BY_STATE[stateId];
+  const extract = GEOFABRIK_EXTRACT_BY_ID[extractId];
+  if (!extract) {
+    throw new Error(
+      `No Geofabrik extract configured for state "${stateId}" (extractId="${extractId}").`,
+    );
+  }
+  return extract.filename;
+}
 
 /**
  * Known coastal districts along the North Sea / Baltic Sea whose OSM
  * `admin_level=6` boundary relations may include territorial/coastal water
- * polygons (12-Seemeilen / Wattenmeer / Festlandsockel) beyond land-based
+ * polygons (12-Seemeilen / Wattenmeer / Bodden / Ostsee) beyond land-based
  * `admin_level=8` municipalities.
  */
 const KNOWN_COASTAL_DISTRICT_ARS: ReadonlySet<string> = new Set([
@@ -108,6 +119,12 @@ const KNOWN_COASTAL_DISTRICT_ARS: ReadonlySet<string> = new Set([
   "03457", // Landkreis Leer
   "03461", // Landkreis Wesermarsch
   "03462", // Landkreis Wittmund
+  // Mecklenburg-Vorpommern Baltic Sea / Bodden coastal districts
+  "13003", // Rostock
+  "13072", // Landkreis Rostock
+  "13073", // Landkreis Vorpommern-Rügen
+  "13074", // Landkreis Nordwestmecklenburg
+  "13075", // Landkreis Vorpommern-Greifswald
 ]);
 
 const VALID_ADMIN_LEVELS = new Set<OsmAdminLevel>(["4", "6", "7", "8", "9"]);
@@ -152,21 +169,43 @@ interface StateDiscoveryResult {
   readonly neuwerkVerified?: boolean;
 }
 
+function readExistingCatalog(stateId: StateId): GeneratedStateCatalog | null {
+  const catalogPath = path.join(CATALOG_OUTPUT_DIR, `${stateId}.generated.json`);
+  if (!existsSync(catalogPath)) {
+    return null;
+  }
+  try {
+    return JSON.parse(readFileSync(catalogPath, "utf8")) as GeneratedStateCatalog;
+  } catch {
+    return null;
+  }
+}
+
 function parseTargetStatesFromArgv(argv: readonly string[]): readonly StateId[] {
   const stateArg = argv.find((a) => a.startsWith("--state="));
   if (!stateArg) {
     return ["hh", "hb", "sh", "ni"];
   }
 
-  const rawValues = stateArg
-    .slice("--state=".length)
+  const rawArg = stateArg.slice("--state=".length).trim().toLowerCase();
+  if (rawArg === "all") {
+    return [...STATE_IDS];
+  }
+  if (rawArg === "missing") {
+    return STATE_IDS.filter((sid) => {
+      const existing = readExistingCatalog(sid);
+      return !existing || existing.regions.length === 0;
+    });
+  }
+
+  const rawValues = rawArg
     .split(",")
-    .map((s) => s.trim().toLowerCase())
+    .map((s) => s.trim())
     .filter((s) => s.length > 0);
 
   if (rawValues.length === 0) {
     throw new Error(
-      `Invalid --state argument. Expected one or more of: ${STATE_IDS.join(", ")}`,
+      `Invalid --state argument. Expected "all", "missing", or one or more of: ${STATE_IDS.join(", ")}`,
     );
   }
 
@@ -174,7 +213,7 @@ function parseTargetStatesFromArgv(argv: readonly string[]): readonly StateId[] 
   for (const val of rawValues) {
     if (!isStateId(val)) {
       throw new Error(
-        `Unknown state "${val}". Valid values: ${STATE_IDS.join(", ")}`,
+        `Unknown state "${val}". Valid values: all, missing, ${STATE_IDS.join(", ")}`,
       );
     }
     if (!resolved.includes(val)) {
@@ -489,7 +528,7 @@ function discoverHamburg(
     );
   }
 
-  const bezirke = filterHamburgBezirke(streamed.byLevel["9"], hhState.feature);
+  const bezirke = filterCityStateBezirke(streamed.byLevel["9"], hhState.feature);
   const excludedLevel9Count = streamed.byLevel["9"].length - bezirke.length;
 
   if (bezirke.length !== 7) {
@@ -566,7 +605,7 @@ function discoverHamburg(
       stateId: "hh",
       stateName: stateCfg.name,
       arsPrefix: stateCfg.arsPrefix,
-      osmExtractFilename: STATE_EXTRACT_FILENAMES.hh,
+      osmExtractFilename: getExtractFilenameForState("hh"),
       osmTimestamp: streamed.osmTimestamp,
       districtCount: 1,
       regionCount: regions.length,
@@ -583,6 +622,108 @@ function discoverHamburg(
     overlaps: [],
     warnings,
     neuwerkVerified,
+  };
+}
+
+function discoverBerlin(
+  streamed: StreamedAdminRelations,
+  reservedSlugs: ReadonlySet<string>,
+): StateDiscoveryResult {
+  const warnings: string[] = [];
+  const beState =
+    streamed.byLevel["4"].find(
+      (c) => c.osmRelationId === BERLIN_STATE_RELATION_ID,
+    ) ??
+    streamed.byLevel["4"].find((c) => c.ars?.startsWith("11"));
+
+  if (!beState) {
+    throw new Error(
+      `Could not find Berlin admin_level=4 relation (r${BERLIN_STATE_RELATION_ID}) in berlin-latest.osm.pbf.`,
+    );
+  }
+
+  const bezirke = filterCityStateBezirke(streamed.byLevel["9"], beState.feature);
+  const excludedLevel9Count = streamed.byLevel["9"].length - bezirke.length;
+
+  if (bezirke.length !== 12) {
+    warnings.push(
+      `Expected 12 Berlin Bezirke inside r${beState.osmRelationId}, found ${bezirke.length}.`,
+    );
+  }
+
+  const beMitte = bezirke.find((b) => b.name === "Mitte");
+  const mitteVerified = beMitte
+    ? booleanPointInPolygon(
+        point([BERLIN_MITTE_PROBE[0], BERLIN_MITTE_PROBE[1]]),
+        beMitte.feature,
+      )
+    : false;
+  if (!mitteVerified) {
+    warnings.push(
+      "Berlin-Mitte probe [13.405, 52.52] was NOT detected inside Bezirk Mitte geometry.",
+    );
+  }
+
+  const candidates: SlugCandidate[] = bezirke.map((b) => ({
+    osmRelationId: b.osmRelationId,
+    rawBaseName: b.name,
+    districtSlug: "be",
+    stateId: "be",
+  }));
+
+  const slugMap = assignCollisionFreeSlugs(candidates, new Map(), reservedSlugs);
+
+  const regions: GeneratedRegionCatalogEntry[] = bezirke.map((bezirk) => {
+    const { name, shortLabel } = formatRegionDisplayName({
+      rawName: bezirk.name,
+      namePrefix: bezirk.namePrefix,
+      kind: "bezirk",
+    });
+    return {
+      id: slugMap.get(bezirk.osmRelationId)!,
+      stateId: "be",
+      districtId: "berlin",
+      districtKind: "stadtstaat",
+      districtName: "Berlin",
+      districtShortLabel: "Berlin",
+      kind: "bezirk",
+      name,
+      shortLabel,
+      osmRelationId: bezirk.osmRelationId,
+      osmAdminLevel: "9",
+    };
+  });
+
+  const diag = computeDistrictCompleteness({
+    stateId: "be",
+    districtId: "berlin",
+    districtName: "Berlin",
+    districtArs: beState.ars,
+    districtFeature: beState.feature,
+    regionFeatures: bezirke.map((b) => b.feature),
+  });
+
+  if (excludedLevel9Count > 0) {
+    warnings.push(
+      `Excluded ${excludedLevel9Count} non-Berlin admin_level=9 relation(s) outside r${beState.osmRelationId}.`,
+    );
+  }
+
+  const stateCfg = getStateById("be");
+  return {
+    catalog: {
+      stateId: "be",
+      stateName: stateCfg.name,
+      arsPrefix: stateCfg.arsPrefix,
+      osmExtractFilename: getExtractFilenameForState("be"),
+      osmTimestamp: streamed.osmTimestamp,
+      districtCount: 1,
+      regionCount: regions.length,
+      regions,
+    },
+    diagnostics: [diag],
+    overlaps: [],
+    warnings,
   };
 }
 
@@ -657,7 +798,7 @@ function discoverBremen(
       stateId: "hb",
       stateName: stateCfg.name,
       arsPrefix: stateCfg.arsPrefix,
-      osmExtractFilename: STATE_EXTRACT_FILENAMES.hb,
+      osmExtractFilename: getExtractFilenameForState("hb"),
       osmTimestamp: streamed.osmTimestamp,
       districtCount: hbCities.length,
       regionCount: regions.length,
@@ -670,7 +811,7 @@ function discoverBremen(
 }
 
 function discoverTerritorialState(params: {
-  readonly stateId: "ni" | "sh";
+  readonly stateId: Exclude<StateId, "hh" | "hb" | "be">;
   readonly streamed: StreamedAdminRelations;
   readonly preservedDistrictSlugs: ReadonlyMap<number, string>;
   readonly preservedRegionSlugs: ReadonlyMap<number, string>;
@@ -1066,7 +1207,7 @@ function discoverTerritorialState(params: {
       stateId,
       stateName: stateCfg.name,
       arsPrefix: stateCfg.arsPrefix,
-      osmExtractFilename: STATE_EXTRACT_FILENAMES[stateId],
+      osmExtractFilename: getExtractFilenameForState(stateId),
       osmTimestamp: streamed.osmTimestamp,
       districtCount: resolvedDistricts.length,
       regionCount: regions.length,
@@ -1177,6 +1318,10 @@ async function main(): Promise<void> {
   const startedAt = Date.now();
   const osmiumVersion = await verifyOsmiumInstalled();
   const targetStates = parseTargetStatesFromArgv(process.argv.slice(2));
+  if (targetStates.length === 0) {
+    console.log("No target states to discover (all catalogs are already populated).");
+    return;
+  }
 
   console.log(`Region discovery via ${osmiumVersion}`);
   console.log(`Cache dir: ${GEOFABRIK_CACHE_DIR}`);
@@ -1208,11 +1353,20 @@ async function main(): Promise<void> {
   );
 
   // Reserve NI's 48 active region slugs AND 4 active district IDs (e.g., "harburg")
-  // globally so other states (notably HH Bezirk Harburg -> "harburg_hh") never collide
+  // PLUS all already-populated slugs from states NOT being regenerated right now
+  // so incremental partial runs (`--state=be,mv,bb`) never collide with existing catalogs.
   const globalUsedSlugs = new Set<string>([
     ...NI_INITIAL_REGION_CATALOG.map((r) => r.id),
     ...NI_INITIAL_DISTRICTS.map((d) => d.id),
   ]);
+  for (const stateId of STATE_IDS) {
+    if (targetStates.includes(stateId)) continue;
+    const existing = readExistingCatalog(stateId);
+    if (!existing) continue;
+    for (const r of existing.regions) {
+      globalUsedSlugs.add(r.id);
+    }
+  }
 
   const tempDir = await mkdtemp(path.join(os.tmpdir(), "discover-regions-"));
   const pbfCache = new Map<string, StreamedAdminRelations>();
@@ -1222,18 +1376,18 @@ async function main(): Promise<void> {
     // Group states by source PBF so niedersachsen-latest.osm.pbf is only processed once for NI + HB
     const pbfRequirements = new Map<
       string,
-      { readonly prefixes: Set<string>; includeHh9: boolean }
+      { readonly prefixes: Set<string>; includeCityState9: boolean }
     >();
 
     for (const stateId of targetStates) {
-      const pbf = STATE_EXTRACT_FILENAMES[stateId];
+      const pbf = getExtractFilenameForState(stateId);
       const existing = pbfRequirements.get(pbf) ?? {
         prefixes: new Set<string>(),
-        includeHh9: false,
+        includeCityState9: false,
       };
       existing.prefixes.add(getStateById(stateId).arsPrefix);
-      if (stateId === "hh") {
-        existing.includeHh9 = true;
+      if (stateId === "hh" || stateId === "be") {
+        existing.includeCityState9 = true;
       }
       pbfRequirements.set(pbf, existing);
     }
@@ -1245,7 +1399,7 @@ async function main(): Promise<void> {
       const streamed = await extractAdminRelationsFromPbf(
         pbf,
         req.prefixes,
-        req.includeHh9,
+        req.includeCityState9,
         tempDir,
       );
       pbfCache.set(pbf, streamed);
@@ -1258,23 +1412,16 @@ async function main(): Promise<void> {
     ];
 
     for (const stateId of executionOrder) {
-      const streamed = pbfCache.get(STATE_EXTRACT_FILENAMES[stateId])!;
+      const streamed = pbfCache.get(getExtractFilenameForState(stateId))!;
       let result: StateDiscoveryResult;
 
       if (stateId === "hh") {
         result = discoverHamburg(streamed, globalUsedSlugs);
+      } else if (stateId === "be") {
+        result = discoverBerlin(streamed, globalUsedSlugs);
       } else if (stateId === "hb") {
         result = discoverBremen(streamed, globalUsedSlugs);
-      } else if (stateId === "sh") {
-        result = discoverTerritorialState({
-          stateId: "sh",
-          streamed,
-          preservedDistrictSlugs: new Map(),
-          preservedRegionSlugs: new Map(),
-          preservedRegionMeta: new Map(),
-          reservedSlugs: globalUsedSlugs,
-        });
-      } else {
+      } else if (stateId === "ni") {
         // For NI, pass empty reservedSlugs for NI's own 48 preserved slugs so they stay intact
         const reservedOutsideNi = new Set<string>(
           Array.from(globalUsedSlugs).filter(
@@ -1288,6 +1435,15 @@ async function main(): Promise<void> {
           preservedRegionSlugs: preservedNiRegionSlugs,
           preservedRegionMeta: preservedNiRegionMeta,
           reservedSlugs: reservedOutsideNi,
+        });
+      } else {
+        result = discoverTerritorialState({
+          stateId,
+          streamed,
+          preservedDistrictSlugs: new Map(),
+          preservedRegionSlugs: new Map(),
+          preservedRegionMeta: new Map(),
+          reservedSlugs: globalUsedSlugs,
         });
       }
 

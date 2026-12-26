@@ -1,0 +1,10 @@
+{
+  "stateId": "be",
+  "stateName": "Berlin",
+  "arsPrefix": "11",
+  "osmExtractFilename": "berlin-latest.osm.pbf",
+  "osmTimestamp": null,
+  "districtCount": 0,
+  "regionCount": 0,
+  "regions": []
+}

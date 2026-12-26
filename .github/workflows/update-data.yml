@@ -21,12 +21,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  fetch-extracts:
-    name: Fetch Geofabrik Extracts (Sequential IPv4)
+  plan:
+    name: Resolve Active States & Geofabrik Extracts
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      states: ${{ steps.resolve.outputs.states }}
+      extracts: ${{ steps.resolve.outputs.extracts }}
+      state_count: ${{ steps.resolve.outputs.state_count }}
     steps:
       - name: Checkout repository (SHA-256)
         shell: bash
@@ -69,8 +73,98 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Download Geofabrik extracts sequentially (curl -4)
+      - name: Resolve active states and needed Geofabrik extracts
+        id: resolve
         shell: bash
+        run: |
+          set -euo pipefail
+          bun -e '
+            import { appendFileSync } from "node:fs";
+            import { resolveExtractIdsForState } from "./src/config/data-source.config";
+            import { ACTIVE_STATE_IDS } from "./src/config/rules.config";
+
+            if (ACTIVE_STATE_IDS.length === 0) {
+              throw new Error("No active states found in src/config/catalog/*.generated.json.");
+            }
+
+            const neededExtracts = Array.from(
+              new Set(
+                ACTIVE_STATE_IDS.flatMap((sid) =>
+                  resolveExtractIdsForState(sid, ACTIVE_STATE_IDS),
+                ),
+              ),
+            );
+
+            console.log(`Active states (${ACTIVE_STATE_IDS.length}): ${ACTIVE_STATE_IDS.join(", ")}`);
+            console.log(`Needed extracts (${neededExtracts.length}): ${neededExtracts.join(", ")}`);
+
+            const out = process.env.GITHUB_OUTPUT;
+            if (out) {
+              appendFileSync(out, `states=${JSON.stringify(ACTIVE_STATE_IDS)}\n`);
+              appendFileSync(out, `extracts=${JSON.stringify(neededExtracts)}\n`);
+              appendFileSync(out, `state_count=${ACTIVE_STATE_IDS.length}\n`);
+            }
+          '
+
+  fetch-extracts:
+    name: Fetch Geofabrik Extract (${{ matrix.extract }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # Strictly sequential downloads to stay polite to download.geofabrik.de
+      max-parallel: 1
+      matrix:
+        extract: ${{ fromJSON(needs.plan.outputs.extracts) }}
+    steps:
+      - name: Checkout repository (SHA-256)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::${AUTH_HEADER}"
+
+          TARGET_REF="${GITHUB_REF:-refs/heads/main}"
+          REMOTE_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+
+          if [ -d .git ]; then
+            CURRENT_FORMAT="$(git rev-parse --show-object-format 2>/dev/null || true)"
+            if [ "${CURRENT_FORMAT}" != "sha256" ]; then
+              rm -rf .git
+            fi
+          fi
+
+          if [ ! -d .git ]; then
+            git init --object-format=sha256
+          fi
+
+          if git remote get-url origin >/dev/null 2>&1; then
+            git remote set-url origin "${REMOTE_URL}"
+          else
+            git remote add origin "${REMOTE_URL}"
+          fi
+
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            fetch --no-tags --depth=1 origin "${TARGET_REF}"
+          git checkout --detach --force FETCH_HEAD
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Download Geofabrik extract (curl -4)
+        shell: bash
+        env:
+          TARGET_EXTRACT_ID: ${{ matrix.extract }}
         run: |
           set -euo pipefail
 
@@ -78,75 +172,66 @@ jobs:
           CACHE_DIR=".cache/geofabrik"
           mkdir -p "${CACHE_DIR}"
 
-          EXTRACTS_TSV="$(bun -e 'import { GEOFABRIK_EXTRACTS } from "./src/config/data-source.config"; for (const e of GEOFABRIK_EXTRACTS) { console.log([e.id, e.filename, e.url, e.md5Url].join("\t")); }')"
+          EXTRACT_ROW="$(bun -e '
+            import { GEOFABRIK_EXTRACT_BY_ID } from "./src/config/data-source.config";
+            const id = process.env.TARGET_EXTRACT_ID!;
+            const e = GEOFABRIK_EXTRACT_BY_ID[id];
+            if (!e) throw new Error(`Unknown extract ID: ${id}`);
+            console.log([e.id, e.filename, e.url, e.md5Url].join("\t"));
+          ')"
 
-          if [ -z "${EXTRACTS_TSV}" ]; then
-            echo "::error::No Geofabrik extracts resolved from src/config/data-source.config.ts"
+          IFS=$'\t' read -r ID FILENAME URL MD5_URL <<< "${EXTRACT_ROW}"
+          TARGET="${CACHE_DIR}/${FILENAME}"
+          TMP_PATH="${TARGET}.tmp"
+          MD5_PATH="${TARGET}.md5"
+
+          echo "[fetch] ${ID} : ${URL}"
+          if ! curl -4 --fail --location --show-error \
+            --retry 5 --retry-all-errors --retry-delay 15 \
+            --connect-timeout 20 \
+            -A "${UA}" \
+            -o "${TMP_PATH}" \
+            "${URL}"; then
+            rm -f "${TMP_PATH}" "${MD5_PATH}"
+            echo "::error::Failed to download ${ID} (${URL}) via curl -4 after retries."
             exit 1
           fi
 
-          IDX=0
-          while IFS=$'\t' read -r ID FILENAME URL MD5_URL; do
-            [ -n "${ID}" ] || continue
-
-            if [ "${IDX}" -gt 0 ]; then
-              echo "Pausing 5s before next extract to be polite to Geofabrik…"
-              sleep 5
-            fi
-            IDX=$((IDX + 1))
-
-            TARGET="${CACHE_DIR}/${FILENAME}"
-            TMP_PATH="${TARGET}.tmp"
-            MD5_PATH="${TARGET}.md5"
-
-            echo "[fetch]   ${ID} : ${URL}"
+          if [ -n "${MD5_URL}" ]; then
             if ! curl -4 --fail --location --show-error \
               --retry 5 --retry-all-errors --retry-delay 15 \
               --connect-timeout 20 \
               -A "${UA}" \
-              -o "${TMP_PATH}" \
-              "${URL}"; then
+              -o "${MD5_PATH}" \
+              "${MD5_URL}"; then
               rm -f "${TMP_PATH}" "${MD5_PATH}"
-              echo "::error::Failed to download ${ID} (${URL}) via curl -4 after retries. download.geofabrik.de may be temporarily unreachable or rate-limiting this GitHub Actions runner IP range."
+              echo "::error::Failed to download MD5 checksum for ${ID} (${MD5_URL})."
               exit 1
             fi
 
-            if [ -n "${MD5_URL}" ]; then
-              if ! curl -4 --fail --location --show-error \
-                --retry 5 --retry-all-errors --retry-delay 15 \
-                --connect-timeout 20 \
-                -A "${UA}" \
-                -o "${MD5_PATH}" \
-                "${MD5_URL}"; then
-                rm -f "${TMP_PATH}" "${MD5_PATH}"
-                echo "::error::Failed to download MD5 checksum for ${ID} (${MD5_URL})."
-                exit 1
-              fi
-
-              EXPECTED_MD5="$(awk 'NR==1 {print $1}' "${MD5_PATH}")"
-              if [ -z "${EXPECTED_MD5}" ]; then
-                rm -f "${TMP_PATH}" "${MD5_PATH}"
-                echo "::error::Empty MD5 checksum response for ${ID} (${MD5_URL})."
-                exit 1
-              fi
-
-              printf '%s  %s\n' "${EXPECTED_MD5}" "${TMP_PATH}" | md5sum -c -
-              rm -f "${MD5_PATH}"
-            fi
-
-            mv -f "${TMP_PATH}" "${TARGET}"
-            if [ ! -s "${TARGET}" ]; then
-              echo "::error::Downloaded extract is empty: ${TARGET}"
+            EXPECTED_MD5="$(awk 'NR==1 {print $1}' "${MD5_PATH}")"
+            if [ -z "${EXPECTED_MD5}" ]; then
+              rm -f "${TMP_PATH}" "${MD5_PATH}"
+              echo "::error::Empty MD5 checksum response for ${ID} (${MD5_URL})."
               exit 1
             fi
-          done <<< "${EXTRACTS_TSV}"
 
-          ls -lh "${CACHE_DIR}"
+            printf '%s  %s\n' "${EXPECTED_MD5}" "${TMP_PATH}" | md5sum -c -
+            rm -f "${MD5_PATH}"
+          fi
 
-      - name: Upload Geofabrik extracts artifact
+          mv -f "${TMP_PATH}" "${TARGET}"
+          if [ ! -s "${TARGET}" ]; then
+            echo "::error::Downloaded extract is empty: ${TARGET}"
+            exit 1
+          fi
+
+          ls -lh "${TARGET}"
+
+      - name: Upload Geofabrik extract artifact (${{ matrix.extract }})
         uses: actions/upload-artifact@v4
         with:
-          name: geofabrik-extracts
+          name: geofabrik-${{ matrix.extract }}
           path: .cache/geofabrik/*.osm.pbf
           retention-days: 1
           compression-level: 0
@@ -154,17 +239,18 @@ jobs:
 
   build-state:
     name: Build State Shard (${{ matrix.state }})
-    needs: fetch-extracts
+    needs:
+      - plan
+      - fetch-extracts
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
-        state:
-          - hh
-          - hb
-          - sh
-          - ni
+        state: ${{ fromJSON(needs.plan.outputs.states) }}
     steps:
       - name: Checkout repository (SHA-256)
         shell: bash
@@ -216,25 +302,38 @@ jobs:
           sudo apt-get install -y --no-install-recommends osmium-tool
           osmium --version
 
-      - name: Download Geofabrik extracts
-        uses: actions/download-artifact@v4
-        with:
-          name: geofabrik-extracts
-          path: .cache/geofabrik
+      # Download ONLY the specific primary + active neighbor extracts needed by
+      # this state (keeping runner SSD usage well below ~14 GB even at 16-state scale).
+      - name: Download required Geofabrik extracts for ${{ matrix.state }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_STATE_ID: ${{ matrix.state }}
+        run: |
+          set -euo pipefail
+          mkdir -p .cache/geofabrik
 
-      # Intentionally do NOT cache multi-hundred-MB daily-changing Geofabrik
-      # `.osm.pbf` extracts in `actions/cache`. Extracts are downloaded once
-      # sequentially in `fetch-extracts`, passed via a temporary uncompressed
-      # workflow artifact, and consumed with `--offline` + `--cleanup-pbf` so
-      # raw PBF files are deleted right after `osmium extract` clips the state
-      # bbox (staying safely below the ~14 GB GitHub-hosted runner SSD cap).
-      #
-      # Future border-buffer note: if neighboring DE/NL/DK extracts (e.g.
-      # Mecklenburg-Vorpommern, Brandenburg, Sachsen-Anhalt, Hessen, NRW,
-      # Netherlands, Denmark) are added later for cross-border 200 m buffers,
-      # download and clip each neighboring extract sequentially to a narrow
-      # border corridor and delete the raw PBF before fetching the next extract
-      # so peak SSD usage stays well below ~14 GB.
+          NEEDED_IDS="$(bun -e '
+            import { resolveExtractIdsForState } from "./src/config/data-source.config";
+            import { ACTIVE_STATE_IDS } from "./src/config/rules.config";
+            import type { StateId } from "./src/config/states.config";
+            const sid = process.env.TARGET_STATE_ID as StateId;
+            for (const extId of resolveExtractIdsForState(sid, ACTIVE_STATE_IDS)) {
+              console.log(extId);
+            }
+          ')"
+
+          while IFS= read -r EXT_ID; do
+            [ -n "${EXT_ID}" ] || continue
+            echo "Downloading artifact geofabrik-${EXT_ID}…"
+            gh run download "${GITHUB_RUN_ID}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --name "geofabrik-${EXT_ID}" \
+              --dir .cache/geofabrik
+          done <<< "${NEEDED_IDS}"
+
+          ls -lh .cache/geofabrik
+
       - name: Build state shard (${{ matrix.state }})
         shell: bash
         run: |
@@ -252,10 +351,20 @@ jobs:
 
   merge-and-publish:
     name: Merge Hybrid PMTiles & Publish Release (data-latest)
-    needs: build-state
+    needs:
+      - plan
+      - build-state
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
+      - name: Reclaim extra runner disk space for large multi-state merges
+        if: ${{ fromJSON(needs.plan.outputs.state_count) > 4 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
       - name: Checkout repository (SHA-256)
         shell: bash
         env:
@@ -336,29 +445,22 @@ jobs:
           osmium --version
           tippecanoe --version
 
-      - name: Download state shard (hh)
-        uses: actions/download-artifact@v4
-        with:
-          name: build-shard-hh
-          path: .cache/build-shards/hh
-
-      - name: Download state shard (hb)
-        uses: actions/download-artifact@v4
-        with:
-          name: build-shard-hb
-          path: .cache/build-shards/hb
-
-      - name: Download state shard (sh)
-        uses: actions/download-artifact@v4
-        with:
-          name: build-shard-sh
-          path: .cache/build-shards/sh
-
-      - name: Download state shard (ni)
-        uses: actions/download-artifact@v4
-        with:
-          name: build-shard-ni
-          path: .cache/build-shards/ni
+      - name: Download all active state shards
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ACTIVE_STATES="$(bun -e 'import { ACTIVE_STATE_IDS } from "./src/config/rules.config"; for (const sid of ACTIVE_STATE_IDS) console.log(sid);')"
+          while IFS= read -r SID; do
+            [ -n "${SID}" ] || continue
+            mkdir -p ".cache/build-shards/${SID}"
+            echo "Downloading build-shard-${SID}…"
+            gh run download "${GITHUB_RUN_ID}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --name "build-shard-${SID}" \
+              --dir ".cache/build-shards/${SID}"
+          done <<< "${ACTIVE_STATES}"
 
       - name: Merge shards into Hybrid PMTiles artifacts
         run: bun run build:data -- --merge-only
@@ -369,10 +471,14 @@ jobs:
           set -euo pipefail
           bun -e '
             import { appendFileSync, readFileSync, statSync } from "node:fs";
-            import { REGIONS } from "./src/config/rules.config";
+            import { ACTIVE_STATE_IDS, REGIONS } from "./src/config/rules.config";
 
-            const MAX_ZONES_BYTES = 100 * 1024 * 1024;
-            const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
+            const stateCount = ACTIVE_STATE_IDS.length;
+            const maxZonesMb = stateCount <= 4 ? 100 : Math.min(750, Math.round(100 + (stateCount - 4) * 55));
+            const maxTotalMb = stateCount <= 4 ? 200 : Math.min(1000, Math.round(maxZonesMb + 250));
+            const MAX_ZONES_BYTES = maxZonesMb * 1024 * 1024;
+            const MAX_TOTAL_BYTES = maxTotalMb * 1024 * 1024;
+
             const files = [
               "public/data/zones.pmtiles",
               "public/data/admin.pmtiles",
@@ -393,12 +499,12 @@ jobs:
 
             if (sizes["public/data/zones.pmtiles"]! > MAX_ZONES_BYTES) {
               throw new Error(
-                `Guardrail failure: zones.pmtiles (${(sizes["public/data/zones.pmtiles"]! / (1024 * 1024)).toFixed(2)} MB) exceeds 100 MB limit!`,
+                `Guardrail failure: zones.pmtiles (${(sizes["public/data/zones.pmtiles"]! / (1024 * 1024)).toFixed(2)} MB) exceeds ${maxZonesMb} MB limit!`,
               );
             }
             if (totalBytes > MAX_TOTAL_BYTES) {
               throw new Error(
-                `Guardrail failure: total geodata (${(totalBytes / (1024 * 1024)).toFixed(2)} MB) exceeds 200 MB limit!`,
+                `Guardrail failure: total geodata (${(totalBytes / (1024 * 1024)).toFixed(2)} MB) exceeds ${maxTotalMb} MB limit!`,
               );
             }
 
@@ -438,7 +544,7 @@ jobs:
               "",
             ];
 
-            for (const sid of ["hh", "hb", "sh", "ni"]) {
+            for (const sid of ACTIVE_STATE_IDS) {
               const sm = JSON.parse(readFileSync(`.cache/build-shards/${sid}/shard-meta.json`, "utf8")) as {
                 readonly buildDurationSec?: number;
                 readonly completeness?: {
@@ -472,8 +578,14 @@ jobs:
 
           RELEASE_TAG="data-latest"
           TARGET_BRANCH="${GITHUB_REF_NAME:-main}"
-          UPDATED_AT="$(bun -e 'import { readFileSync } from "node:fs"; console.log(JSON.parse(readFileSync("public/data/meta.json", "utf8")).updatedAt);')"
-          RELEASE_NOTES="Rolling Hybrid PMTiles & JSON geodata release for **Niedersachsen, Schleswig-Holstein, Hamburg & Bremen** (605 regions). Last built: \`${UPDATED_AT}\` from Geofabrik OpenStreetMap extracts."
+          RELEASE_NOTES="$(bun -e '
+            import { readFileSync } from "node:fs";
+            import { formatCoverageHeadline, REGIONS } from "./src/config/rules.config";
+            const meta = JSON.parse(readFileSync("public/data/meta.json", "utf8")) as { updatedAt: string };
+            console.log(
+              `Rolling Hybrid PMTiles & JSON geodata release for **${formatCoverageHeadline()}** (${REGIONS.length} regions). Last built: \`${meta.updatedAt}\` from Geofabrik OpenStreetMap extracts.`,
+            );
+          ')"
 
           if ! gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             gh release create "${RELEASE_TAG}" \
@@ -497,6 +609,56 @@ jobs:
             public/data/meta.json \
             --repo "${GITHUB_REPOSITORY}" \
             --clobber
+
+      # Optional Cloudflare R2 upload hook: activates automatically once
+      # repository variables (R2_ENDPOINT, R2_BUCKET) and secrets
+      # (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY) are configured.
+      - name: Upload assets to Cloudflare R2 (optional)
+        if: ${{ vars.R2_BUCKET != '' && vars.R2_ENDPOINT != '' }}
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_PREFIX: ${{ vars.R2_PREFIX }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${AWS_ACCESS_KEY_ID:-}" ] || [ -z "${AWS_SECRET_ACCESS_KEY:-}" ]; then
+            echo "::error::R2_BUCKET/R2_ENDPOINT are configured, but R2_ACCESS_KEY_ID or R2_SECRET_ACCESS_KEY secret is missing."
+            exit 1
+          fi
+
+          PREFIX="${R2_PREFIX#/}"
+          PREFIX="${PREFIX%/}"
+          DEST_BASE="s3://${R2_BUCKET}"
+          if [ -n "${PREFIX}" ]; then
+            DEST_BASE="${DEST_BASE}/${PREFIX}"
+          fi
+
+          aws s3 cp public/data/zones.pmtiles "${DEST_BASE}/zones.pmtiles" \
+            --endpoint-url "${R2_ENDPOINT}" \
+            --content-type "application/vnd.pmtiles" \
+            --cache-control "public, max-age=86400"
+
+          aws s3 cp public/data/admin.pmtiles "${DEST_BASE}/admin.pmtiles" \
+            --endpoint-url "${R2_ENDPOINT}" \
+            --content-type "application/vnd.pmtiles" \
+            --cache-control "public, max-age=86400"
+
+          aws s3 cp public/data/regions-index.json "${DEST_BASE}/regions-index.json" \
+            --endpoint-url "${R2_ENDPOINT}" \
+            --content-type "application/json; charset=utf-8" \
+            --cache-control "public, max-age=3600"
+
+          aws s3 cp public/data/meta.json "${DEST_BASE}/meta.json" \
+            --endpoint-url "${R2_ENDPOINT}" \
+            --content-type "application/json; charset=utf-8" \
+            --cache-control "public, max-age=3600"
+
+          echo "Uploaded all 4 geodata artifacts to ${DEST_BASE}/."
 
       - name: Trigger GitHub Pages deployment
         if: ${{ inputs.trigger_deploy != false }}

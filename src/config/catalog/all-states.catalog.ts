@@ -1,12 +1,21 @@
 /**
- * Unified 4-state administrative catalog loader (Niedersachsen, Schleswig-Holstein,
- * Freie und Hansestadt Hamburg, and Freie Hansestadt Bremen) backed by the
+ * Unified 16-state German administrative catalog loader backed by the
  * deterministic OSM discovery catalogs generated in `src/config/catalog/*.generated.json`.
+ *
+ * Unpopulated state stubs (`regions: []`) contribute 0 regions until populated via
+ * `bun run discover:regions` or the `.github/workflows/discover-regions.yml` CI workflow,
+ * allowing incremental rollout without breaking static builds or existing states.
  */
 
 import type { StateId } from "../states.config";
+import bbGenerated from "./bb.generated.json";
+import beGenerated from "./be.generated.json";
+import bwGenerated from "./bw.generated.json";
+import byGenerated from "./by.generated.json";
 import hbGenerated from "./hb.generated.json";
+import heGenerated from "./he.generated.json";
 import hhGenerated from "./hh.generated.json";
+import mvGenerated from "./mv.generated.json";
 import {
   type DistrictConfig,
   type DistrictKind,
@@ -17,7 +26,13 @@ import {
   type RegionKind,
 } from "./ni-initial.catalog";
 import niGenerated from "./ni.generated.json";
+import nwGenerated from "./nw.generated.json";
+import rpGenerated from "./rp.generated.json";
 import shGenerated from "./sh.generated.json";
+import slGenerated from "./sl.generated.json";
+import snGenerated from "./sn.generated.json";
+import stGenerated from "./st.generated.json";
+import thGenerated from "./th.generated.json";
 
 interface RawGeneratedRegionEntry {
   readonly id: string;
@@ -49,6 +64,18 @@ const GENERATED_CATALOGS: readonly RawGeneratedStateCatalog[] = [
   shGenerated,
   hhGenerated,
   hbGenerated,
+  nwGenerated,
+  heGenerated,
+  rpGenerated,
+  bwGenerated,
+  byGenerated,
+  slGenerated,
+  beGenerated,
+  bbGenerated,
+  mvGenerated,
+  snGenerated,
+  stGenerated,
+  thGenerated,
 ] as const;
 
 const LEGACY_DISTRICT_BY_ID = new Map(
@@ -58,7 +85,10 @@ const LEGACY_REGION_BY_ID = new Map(
   NI_INITIAL_REGION_CATALOG.map((r) => [r.id, r]),
 );
 
-const HAMBURG_STATE_RELATION_ID = 62782;
+const CITY_STATE_RELATION_IDS: Readonly<Partial<Record<StateId, number>>> = {
+  hh: 62782,
+  be: 62422,
+} as const;
 
 function buildAllDistrictsAndRegions(): {
   readonly districts: readonly DistrictConfig[];
@@ -78,13 +108,14 @@ function buildAllDistrictsAndRegions(): {
         const legacyDist = LEGACY_DISTRICT_BY_ID.get(raw.districtId);
         const ars5 =
           raw.ars && raw.ars.length >= 5 ? raw.ars.slice(0, 5) : undefined;
+        const cityStateRelId =
+          districtKind === "stadtstaat"
+            ? CITY_STATE_RELATION_IDS[stateId]
+            : undefined;
         const distRelId =
           legacyDist?.osmRelationId ??
-          (stateId === "hh" && raw.districtId === "hamburg"
-            ? HAMBURG_STATE_RELATION_ID
-            : osmAdminLevel === "6"
-              ? raw.osmRelationId
-              : undefined);
+          cityStateRelId ??
+          (osmAdminLevel === "6" ? raw.osmRelationId : undefined);
 
         districtsById.set(raw.districtId, {
           id: raw.districtId,

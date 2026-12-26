@@ -71,6 +71,18 @@ const ARS_PREFIX_TO_STATE: Readonly<Record<string, StateId>> = {
   "02": "hh",
   "03": "ni",
   "04": "hb",
+  "05": "nw",
+  "06": "he",
+  "07": "rp",
+  "08": "bw",
+  "09": "by",
+  "10": "sl",
+  "11": "be",
+  "12": "bb",
+  "13": "mv",
+  "14": "sn",
+  "15": "st",
+  "16": "th",
 } as const;
 
 export function stateIdFromArsPrefix(prefix: string): StateId | null {
@@ -136,7 +148,10 @@ export function toAsciiSlug(input: string): string {
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/^(samtgemeinde|landkreis|kreis|amt|stadt|hansestadt|gemeinde|bezirk|stadtbezirk|flecken|gemeindefreies gebiet|gemeindefreier bezirk)\s+/i, "")
+    .replace(
+      /^(samtgemeinde|landkreis|kreis|amt|verbandsgemeinde|verwaltungsgemeinschaft|gemeindeverwaltungsverband|verwaltungsverband|staedteregion|regionalverband|stadt|hansestadt|gemeinde|markt|bezirk|stadtbezirk|flecken|gemeindefreies gebiet|gemeindefreier bezirk)\s+/i,
+      "",
+    )
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
     .replace(/_+/g, "_");
@@ -230,16 +245,22 @@ export function classifyDistrictKind(params: {
 }): DistrictKind {
   const { stateId, name, ars, adminLevel } = params;
 
-  if (stateId === "hh" && adminLevel === "4") {
+  if ((stateId === "hh" || stateId === "be") && adminLevel === "4") {
     return "stadtstaat";
   }
   if (ars?.isFullMunicipalityKey) {
     return "kreisfreie_stadt";
   }
+  if (/^Städteregion\s+/i.test(name)) {
+    return "staedteregion";
+  }
+  if (/^Regionalverband\s+/i.test(name)) {
+    return "regionalverband";
+  }
   if (/^Region\s+/i.test(name)) {
     return "region";
   }
-  if (stateId === "sh" || /^Kreis\s+/i.test(name)) {
+  if (stateId === "sh" || stateId === "nw" || /^Kreis\s+/i.test(name)) {
     return "kreis";
   }
   return "landkreis";
@@ -255,11 +276,21 @@ export function formatDistrictShortLabel(
     }
     return `LK ${districtName}`;
   }
-  if (districtKind === "kreis") {
+  if (
+    districtKind === "kreis" ||
+    districtKind === "staedteregion" ||
+    districtKind === "regionalverband"
+  ) {
     return districtName;
   }
   if (districtKind === "stadtstaat") {
-    return "Hamburg";
+    if (/Hamburg/i.test(districtName)) {
+      return "Hamburg";
+    }
+    if (/Berlin/i.test(districtName)) {
+      return "Berlin";
+    }
+    return districtName;
   }
   return districtName;
 }
@@ -273,7 +304,7 @@ export function classifyRegionKind(params: {
 }): RegionKind {
   const { stateId, adminLevel, rawName, namePrefix, ars } = params;
 
-  if (stateId === "hh" && adminLevel === "9") {
+  if ((stateId === "hh" || stateId === "be") && adminLevel === "9") {
     return "bezirk";
   }
   if (adminLevel === "4") {
@@ -283,7 +314,41 @@ export function classifyRegionKind(params: {
     return "kreisfreie_stadt";
   }
   if (adminLevel === "7") {
-    return stateId === "sh" ? "amt" : "samtgemeinde";
+    const combined = `${namePrefix ?? ""} ${rawName}`.toLowerCase();
+    if (
+      combined.includes("verbandsgemeinde") ||
+      stateId === "rp" ||
+      stateId === "st"
+    ) {
+      return "verbandsgemeinde";
+    }
+    if (
+      combined.includes("gemeindeverwaltungsverband") ||
+      /\bgvv\b/i.test(combined)
+    ) {
+      return "gemeindeverwaltungsverband";
+    }
+    if (combined.includes("verwaltungsverband")) {
+      return "verwaltungsverband";
+    }
+    if (
+      combined.includes("verwaltungsgemeinschaft") ||
+      stateId === "by" ||
+      stateId === "th" ||
+      stateId === "bw" ||
+      stateId === "sn"
+    ) {
+      return "verwaltungsgemeinschaft";
+    }
+    if (
+      combined.includes("amt ") ||
+      stateId === "sh" ||
+      stateId === "bb" ||
+      stateId === "mv"
+    ) {
+      return "amt";
+    }
+    return "samtgemeinde";
   }
 
   // admin_level=8 standalone unit
@@ -329,6 +394,32 @@ export function formatRegionDisplayName(params: {
       const hasPrefix = /^Amt\s+/i.test(rawName);
       const name = hasPrefix ? rawName : `Amt ${rawName}`;
       const shortLabel = rawName.replace(/^Amt\s+/i, "");
+      return { name, shortLabel };
+    }
+    case "verbandsgemeinde": {
+      const hasPrefix = /^Verbandsgemeinde\s+/i.test(rawName);
+      const name = hasPrefix ? rawName : `Verbandsgemeinde ${rawName}`;
+      const shortLabel = rawName.replace(/^Verbandsgemeinde\s+/i, "");
+      return { name, shortLabel };
+    }
+    case "verwaltungsgemeinschaft": {
+      const hasPrefix = /^Verwaltungsgemeinschaft\s+/i.test(rawName);
+      const name = hasPrefix ? rawName : `Verwaltungsgemeinschaft ${rawName}`;
+      const shortLabel = rawName.replace(/^Verwaltungsgemeinschaft\s+/i, "");
+      return { name, shortLabel };
+    }
+    case "gemeindeverwaltungsverband": {
+      const hasPrefix = /^Gemeindeverwaltungsverband\s+/i.test(rawName);
+      const name = hasPrefix
+        ? rawName
+        : `Gemeindeverwaltungsverband ${rawName}`;
+      const shortLabel = rawName.replace(/^Gemeindeverwaltungsverband\s+/i, "");
+      return { name, shortLabel };
+    }
+    case "verwaltungsverband": {
+      const hasPrefix = /^Verwaltungsverband\s+/i.test(rawName);
+      const name = hasPrefix ? rawName : `Verwaltungsverband ${rawName}`;
+      const shortLabel = rawName.replace(/^Verwaltungsverband\s+/i, "");
       return { name, shortLabel };
     }
     case "bezirk": {
@@ -404,27 +495,27 @@ export function bboxesOverlap2D(a: BBox, b: BBox): boolean {
 
 /**
  * Filters `admin_level=9` candidates strictly to those spatially contained
- * inside Hamburg's `admin_level=4` boundary (`r62782`), excluding neighboring
- * Lower Saxony Ortsteile (such as Sahlenburg, Berensch-Arensch, Neuwulmstorf,
- * and Rübke) that happen to appear in `hamburg-latest.osm.pbf`.
+ * inside a German city-state's `admin_level=4` boundary (Hamburg `r62782` or
+ * Berlin `r62422`), excluding neighboring state Ortsteile that happen to appear
+ * in the Geofabrik extract.
  *
- * Uses interior area-overlap (> 50% of candidate area inside Hamburg) with a
- * `booleanPointInPolygon` fallback so MultiPolygon Bezirke whose `pointOnFeature`
- * lands on a shared outer border vertex (such as Hamburg-Mitte with Neuwerk)
- * are never dropped.
+ * Uses interior area-overlap (> 50% of candidate area inside the city-state)
+ * with a `booleanPointInPolygon` fallback so MultiPolygon Bezirke whose
+ * `pointOnFeature` lands on a shared outer border vertex (such as Hamburg-Mitte
+ * with Neuwerk) are never dropped.
  */
-export function filterHamburgBezirke(
+export function filterCityStateBezirke(
   adminLevel9Candidates: readonly SpatialAdminCandidate[],
-  hamburgBoundaryFeature: Feature<BoundaryGeometry, GeoJsonProperties>,
+  cityStateBoundaryFeature: Feature<BoundaryGeometry, GeoJsonProperties>,
 ): readonly SpatialAdminCandidate[] {
-  const hhBbox = bbox(hamburgBoundaryFeature);
+  const cityStateBbox = bbox(cityStateBoundaryFeature);
   const matched: SpatialAdminCandidate[] = [];
 
   for (const candidate of adminLevel9Candidates) {
     if (candidate.adminLevel !== "9") {
       continue;
     }
-    if (!bboxesOverlap2D(candidate.featureBbox, hhBbox)) {
+    if (!bboxesOverlap2D(candidate.featureBbox, cityStateBbox)) {
       continue;
     }
 
@@ -436,7 +527,7 @@ export function filterHamburgBezirke(
         const overlap = intersect(
           featureCollection<BoundaryGeometry>([
             candidate.feature,
-            hamburgBoundaryFeature,
+            cityStateBoundaryFeature,
           ]),
         );
         if (overlap && area(overlap) / candidateArea > 0.5) {
@@ -449,7 +540,7 @@ export function filterHamburgBezirke(
 
     if (!isInside) {
       const probe = pointOnFeature(candidate.feature);
-      isInside = booleanPointInPolygon(probe, hamburgBoundaryFeature);
+      isInside = booleanPointInPolygon(probe, cityStateBoundaryFeature);
     }
 
     if (isInside) {
@@ -459,3 +550,6 @@ export function filterHamburgBezirke(
 
   return matched.sort((a, b) => a.name.localeCompare(b.name, "de"));
 }
+
+/** Backwards-compatible alias for Hamburg's `admin_level=9` Bezirke filter. */
+export const filterHamburgBezirke = filterCityStateBezirke;

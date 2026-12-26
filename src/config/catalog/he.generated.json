@@ -1,0 +1,10 @@
+{
+  "stateId": "he",
+  "stateName": "Hessen",
+  "arsPrefix": "06",
+  "osmExtractFilename": "hessen-latest.osm.pbf",
+  "osmTimestamp": null,
+  "districtCount": 0,
+  "regionCount": 0,
+  "regions": []
+}

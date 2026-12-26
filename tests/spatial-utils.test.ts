@@ -10,7 +10,11 @@ import {
   groupIntersectingComponents,
 } from "../scripts/lib/spatial-utils";
 import { inspectPmTilesArchive } from "../scripts/lib/tippecanoe";
-import { DISTRICTS, REGIONS, STATE_IDS } from "../src/config/rules.config";
+import {
+  ACTIVE_STATE_IDS,
+  DISTRICTS,
+  REGIONS,
+} from "../src/config/rules.config";
 import { isCoordinateInsideAnyRegionBbox } from "../src/lib/geo-queries";
 import type {
   BoundaryGeometry,
@@ -232,11 +236,15 @@ describe("Hybrid PMTiles & regions-index.json artifacts", () => {
 
     expect(regionsIndex.regions.length).toBe(REGIONS.length);
     expect(regionsIndex.districts.length).toBe(DISTRICTS.length);
-    expect(regionsIndex.states.length).toBe(STATE_IDS.length);
+    expect(regionsIndex.states.length).toBe(ACTIVE_STATE_IDS.length);
     expect(regionsIndex.bounds.length).toBe(4);
 
-    // Every single generated artifact must stay comfortably below the 100 MB GitHub file limit
-    const MAX_FILE_BYTES = 100 * 1024 * 1024;
+    // Every single generated artifact must stay within the size guardrail for the active state count
+    const maxZonesMb =
+      ACTIVE_STATE_IDS.length <= 4
+        ? 100
+        : Math.min(750, Math.round(100 + (ACTIVE_STATE_IDS.length - 4) * 55));
+    const MAX_FILE_BYTES = maxZonesMb * 1024 * 1024;
     expect(statSync(zonesPmTilesPath).size).toBeLessThan(MAX_FILE_BYTES);
     expect(statSync(adminPmTilesPath).size).toBeLessThan(MAX_FILE_BYTES);
     expect(statSync(regionsIndexPath).size).toBeLessThan(MAX_FILE_BYTES);

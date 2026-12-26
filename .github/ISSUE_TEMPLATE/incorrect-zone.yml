@@ -9,7 +9,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Hier kannst du veraltete oder fehlerhaft dargestellte Verbotszonen in **Niedersachsen, Schleswig-Holstein, Hamburg und Bremen** melden (z. B. abgerissene Gebäude, falsche Einstufungen oder verschobene Flächen).
+        Hier kannst du veraltete oder fehlerhaft dargestellte Verbotszonen im abgedeckten Gebiet melden (z. B. abgerissene Gebäude, falsche Einstufungen oder verschobene Flächen).
 
         > **Hinweis zum Datenschutz:** Diese Meldung ist **öffentlich einsehbar**. Bitte gib **keine Namen oder privaten Kontaktdaten** von Eigentümern oder Anwohnern an.
 
@@ -50,10 +50,22 @@ body:
       label: "Bundesland"
       description: "In welchem Bundesland liegt die betroffene Fläche?"
       options:
-        - "Niedersachsen"
-        - "Schleswig-Holstein"
-        - "Hamburg"
+        - "Baden-Württemberg"
+        - "Bayern"
+        - "Berlin"
+        - "Brandenburg"
         - "Bremen"
+        - "Hamburg"
+        - "Hessen"
+        - "Mecklenburg-Vorpommern"
+        - "Niedersachsen"
+        - "Nordrhein-Westfalen"
+        - "Rheinland-Pfalz"
+        - "Saarland"
+        - "Sachsen"
+        - "Sachsen-Anhalt"
+        - "Schleswig-Holstein"
+        - "Thüringen"
         - "Grenzbereich / unsicher"
     validations:
       required: true

@@ -1,10 +1,13 @@
+import { ALL_STATE_REGION_CATALOG } from "./catalog/all-states.catalog";
+import type { StateId } from "./states.config";
+
 export interface AddressSearchConfig {
   readonly enabled: boolean;
   readonly endpoint: string;
   readonly debounceMs: number;
   readonly minQueryLength: number;
   readonly limit: number;
-  /** `[minLon, minLat, maxLon, maxLat]` search window covering NI + SH + HH + HB. */
+  /** `[minLon, minLat, maxLon, maxLat]` fallback search window for active coverage. */
   readonly bbox: readonly [number, number, number, number];
 }
 
@@ -76,12 +79,29 @@ export interface MapConfig {
 
 const DEFAULT_STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
 
+const NORTHERN_STATE_IDS: ReadonlySet<StateId> = new Set([
+  "ni",
+  "sh",
+  "hh",
+  "hb",
+]);
+
+const activeCatalogStateIds = new Set<StateId>(
+  ALL_STATE_REGION_CATALOG.map((region) => region.stateId),
+);
+
+const isNorthernGermanyOnly =
+  activeCatalogStateIds.size > 0 &&
+  Array.from(activeCatalogStateIds).every((sid) => NORTHERN_STATE_IDS.has(sid));
+
 export const MAP_CONFIG: MapConfig = {
   // Switchable centrally (or via NEXT_PUBLIC_MAP_STYLE_URL) if migrating to Mapbox later.
   styleUrl: process.env.NEXT_PUBLIC_MAP_STYLE_URL?.trim() || DEFAULT_STYLE_URL,
-  initialCenter: [9.95, 53.14] as const,
-  initialZoom: 8.5,
-  minZoom: 5.5,
+  initialCenter: isNorthernGermanyOnly
+    ? ([9.95, 53.14] as const)
+    : ([10.45, 51.16] as const),
+  initialZoom: isNorthernGermanyOnly ? 8.5 : 6.0,
+  minZoom: isNorthernGermanyOnly ? 5.5 : 5.0,
   maxZoom: 18,
   zonesLayerMinZoom: 9.5,
   boundsPaddingRatio: 0.055,
@@ -96,7 +116,9 @@ export const MAP_CONFIG: MapConfig = {
     debounceMs: 350,
     minQueryLength: 3,
     limit: 5,
-    bbox: [6.5, 51.2, 11.7, 55.1] as const,
+    bbox: isNorthernGermanyOnly
+      ? ([6.5, 51.2, 11.7, 55.1] as const)
+      : ([5.85, 47.25, 15.05, 55.1] as const),
   },
   mask: {
     fillColor: "#0f172a",

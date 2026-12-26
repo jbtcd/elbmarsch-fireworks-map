@@ -180,27 +180,38 @@ data/manual-zones/
 
 ## 5. CI/CD Workflows & Rolling `data-latest` Release
 
-### A. Automated Geodata Refresh (`.github/workflows/update-data.yml`)
+### A. Automated Region Discovery (`.github/workflows/discover-regions.yml`)
+
+All 16 German federal states are registered in `src/config/states.config.ts`, `src/config/data-source.config.ts`, `src/config/catalog/*.generated.json`, and `src/config/overrides/*.overrides.ts`. States not yet discovered ship as empty stubs (`regionCount: 0`) so local builds stay fast and lightweight.
+
+To populate additional federal states **without downloading multi-GB Geofabrik extracts locally**, trigger **Actions → Discover OSM Administrative Regions** (`workflow_dispatch`):
+
+- `states`: `"missing"` (all unpopulated states), `"all"`, or a comma-separated wave such as `"be,mv,bb"` or `"st,sn,th,sl,rp,he"`.
+- Downloads one Geofabrik PBF at a time sequentially via `curl -4`, runs `bun run discover:regions -- --state=<id>`, deletes the raw PBF immediately to conserve disk space, validates TypeScript + discovery tests, and opens/updates a Pull Request with the generated `src/config/catalog/*.generated.json` files.
+- Once merged, `ACTIVE_STATE_IDS`, map viewport/copy, and `update-data.yml` automatically pick up the newly populated states (auto-switching headlines/metadata to **Deutschland** once all 16 states are populated).
+
+### B. Automated Geodata Refresh (`.github/workflows/update-data.yml`)
 
 Runs monthly on the **1st at 04:15 UTC** (`cron: "15 4 1 * *"`) or via manual `workflow_dispatch`:
 
-1. **`build-state` matrix (`["hh", "hb", "sh", "ni"]`, 45m timeout):**
-   - Checks out the repo via manual SHA-256 Git checkout, installs `osmium-tool`, runs `bun run build:data -- --state=<state> --no-merge --cleanup-pbf`, and uploads `.cache/build-shards/<state>/` as a 1-day workflow artifact.
-   - Passing `--cleanup-pbf` deletes raw Geofabrik `.osm.pbf` files immediately after bbox clipping so runner SSD usage stays safely below GitHub Actions' ~14 GB limit.
-2. **`merge-and-publish` (`needs: build-state`, 30m timeout):**
-   - Restores/compiles pinned `felt/tippecanoe` (`v2.79.0`), downloads all 4 state shards, runs `bun run build:data -- --merge-only`, enforces size & region-count guardrails (`zones.pmtiles <= 100 MB`, total `<= 200 MB`, all 605 regions present), writes a summary to `$GITHUB_STEP_SUMMARY`, uploads the 4 assets to the rolling **`data-latest`** GitHub Release via `gh release upload ... --clobber`, and triggers **`deploy.yml`** automatically.
+1. **`plan`:** Resolves `ACTIVE_STATE_IDS` (populated catalogs) and the exact set of needed Geofabrik extracts dynamically.
+2. **`fetch-extracts` (`max-parallel: 1`):** Downloads each needed Geofabrik `.osm.pbf` sequentially via `curl -4` with MD5 verification and uploads one artifact per extract (`geofabrik-<id>`).
+3. **`build-state` matrix (dynamic active states, 120m timeout):**
+   - Checks out the repo via manual SHA-256 Git checkout, installs `osmium-tool`, downloads only the specific `geofabrik-<id>` artifacts required for that state, runs `bun run build:data -- --state=<state> --no-merge --cleanup-pbf --offline`, and uploads `.cache/build-shards/<state>/` as a 1-day workflow artifact.
+4. **`merge-and-publish` (`needs: [plan, build-state]`, 60m timeout):**
+   - Reclaims extra runner disk space when >4 states are active, restores/compiles pinned `felt/tippecanoe` (`v2.79.0`), downloads all active state shards, runs `bun run build:data -- --merge-only`, enforces dynamic size & region-count guardrails, writes a summary to `$GITHUB_STEP_SUMMARY`, uploads the 4 assets to the rolling **`data-latest`** GitHub Release via `gh release upload ... --clobber`, optionally uploads them to **Cloudflare R2** if `vars.R2_BUCKET` + `vars.R2_ENDPOINT` (and `secrets.R2_ACCESS_KEY_ID` + `secrets.R2_SECRET_ACCESS_KEY`) are configured, and triggers **`deploy.yml`** automatically.
 
-### B. Static Site Deployment (`.github/workflows/deploy.yml`)
+### C. Static Site Deployment (`.github/workflows/deploy.yml`)
 
 Triggered on push to `main`, manual `workflow_dispatch`, or automatically by `update-data.yml`:
 
 1. Checks out the repo via manual SHA-256 checkout.
-2. Downloads `zones.pmtiles`, `admin.pmtiles`, `regions-index.json`, and `meta.json` from GitHub Release **`data-latest`** into `public/data/` (failing clearly if any asset is missing or empty).
+2. When `vars.DATA_BASE_URL` is **unset (default Same-Origin GitHub Pages mode)**: downloads `zones.pmtiles`, `admin.pmtiles`, `regions-index.json`, and `meta.json` from GitHub Release **`data-latest`** into `public/data/`. When `vars.DATA_BASE_URL` is **set (Cloudflare R2 mode)**: skips bundling the heavy geodata into `out/data/` so GitHub Pages stays lightweight.
 3. Runs `bun run typecheck` and `bun run build` with:
    - `NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}` (set to `""` for a custom root domain)
    - `NEXT_PUBLIC_SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}` (override for a custom domain)
-   - Optional commented-out `NEXT_PUBLIC_DATA_BASE_URL` for zero-code-change Cloudflare R2 offloading if peak traffic ever requires it.
-4. Verifies `out/data/*` exists and deploys `out/` to GitHub Pages.
+   - `NEXT_PUBLIC_DATA_BASE_URL: ${{ vars.DATA_BASE_URL }}` (optional Cloudflare R2 public origin).
+4. Deploys `out/` to GitHub Pages.
 
 ---
 

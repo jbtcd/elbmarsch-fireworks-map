@@ -40,14 +40,26 @@ import {
   type ZoneCategoryId,
   type ZoneRuleOverride,
 } from "./categories.config";
+import { BB_REGION_OVERRIDES } from "./overrides/bb.overrides";
+import { BE_REGION_OVERRIDES } from "./overrides/be.overrides";
+import { BW_REGION_OVERRIDES } from "./overrides/bw.overrides";
+import { BY_REGION_OVERRIDES } from "./overrides/by.overrides";
 import { HB_REGION_OVERRIDES } from "./overrides/hb.overrides";
+import { HE_REGION_OVERRIDES } from "./overrides/he.overrides";
 import { HH_REGION_OVERRIDES } from "./overrides/hh.overrides";
+import { MV_REGION_OVERRIDES } from "./overrides/mv.overrides";
 import {
   NI_REGION_OVERRIDES,
   type RegionLegalNotice,
   type RegionOverrideEntry,
 } from "./overrides/ni.overrides";
+import { NW_REGION_OVERRIDES } from "./overrides/nw.overrides";
+import { RP_REGION_OVERRIDES } from "./overrides/rp.overrides";
 import { SH_REGION_OVERRIDES } from "./overrides/sh.overrides";
+import { SL_REGION_OVERRIDES } from "./overrides/sl.overrides";
+import { SN_REGION_OVERRIDES } from "./overrides/sn.overrides";
+import { ST_REGION_OVERRIDES } from "./overrides/st.overrides";
+import { TH_REGION_OVERRIDES } from "./overrides/th.overrides";
 import {
   getStateById,
   isStateId,
@@ -59,25 +71,39 @@ import {
 } from "./states.config";
 
 export {
+  ACTIVE_STATE_IDS,
   ALL_STATE_DISTRICTS,
   ALL_STATE_REGION_CATALOG,
+  BB_REGION_OVERRIDES,
+  BE_REGION_OVERRIDES,
+  BW_REGION_OVERRIDES,
+  BY_REGION_OVERRIDES,
   DEFAULT_ZONE_CATEGORIES,
   DISTRICT_IDS,
   getDefaultCategoryById,
   getStateById,
   HB_REGION_OVERRIDES,
+  HE_REGION_OVERRIDES,
   HH_REGION_OVERRIDES,
+  isAllGermanyActive,
   isStateId,
   isZoneCategoryId,
+  MV_REGION_OVERRIDES,
   NI_INITIAL_DISTRICTS,
   NI_INITIAL_REGION_CATALOG,
   NI_REGION_OVERRIDES,
+  NW_REGION_OVERRIDES,
   REGION_IDS,
   REGION_KIND_LABELS,
+  RP_REGION_OVERRIDES,
   SH_REGION_OVERRIDES,
+  SL_REGION_OVERRIDES,
+  SN_REGION_OVERRIDES,
+  ST_REGION_OVERRIDES,
   STATE_BY_ID,
   STATE_CONFIGS,
   STATE_IDS,
+  TH_REGION_OVERRIDES,
   ZONE_CATEGORY_BY_ID,
   ZONE_CATEGORY_IDS,
 };
@@ -132,6 +158,29 @@ export function buildDefaultLegalNotice(
       authorityName = `Ordnungsamt des Amtes ${cleanName}`;
       break;
     }
+    case "verbandsgemeinde": {
+      const cleanName = entry.name.replace(/^Verbandsgemeinde\s+/i, "");
+      authorityName = `Ordnungsamt der Verbandsgemeinde ${cleanName}`;
+      break;
+    }
+    case "verwaltungsgemeinschaft": {
+      const cleanName = entry.name.replace(/^Verwaltungsgemeinschaft\s+/i, "");
+      authorityName = `Ordnungsamt der Verwaltungsgemeinschaft ${cleanName}`;
+      break;
+    }
+    case "gemeindeverwaltungsverband": {
+      const cleanName = entry.name.replace(
+        /^Gemeindeverwaltungsverband\s+/i,
+        "",
+      );
+      authorityName = `Ordnungsamt des Gemeindeverwaltungsverbands ${cleanName}`;
+      break;
+    }
+    case "verwaltungsverband": {
+      const cleanName = entry.name.replace(/^Verwaltungsverband\s+/i, "");
+      authorityName = `Ordnungsamt des Verwaltungsverbands ${cleanName}`;
+      break;
+    }
     case "einheitsgemeinde": {
       if (/^Flecken\s+/i.test(entry.name)) {
         authorityName = `Ordnungsamt des Fleckens ${entry.name.replace(/^Flecken\s+/i, "")}`;
@@ -180,6 +229,18 @@ export const ALL_REGION_OVERRIDES: Partial<
   ...SH_REGION_OVERRIDES,
   ...HH_REGION_OVERRIDES,
   ...HB_REGION_OVERRIDES,
+  ...NW_REGION_OVERRIDES,
+  ...HE_REGION_OVERRIDES,
+  ...RP_REGION_OVERRIDES,
+  ...BW_REGION_OVERRIDES,
+  ...BY_REGION_OVERRIDES,
+  ...SL_REGION_OVERRIDES,
+  ...BE_REGION_OVERRIDES,
+  ...BB_REGION_OVERRIDES,
+  ...MV_REGION_OVERRIDES,
+  ...SN_REGION_OVERRIDES,
+  ...ST_REGION_OVERRIDES,
+  ...TH_REGION_OVERRIDES,
 } as const;
 
 export const DISTRICTS: readonly DistrictConfig[] = ALL_STATE_DISTRICTS;
@@ -188,6 +249,18 @@ export const REGIONS: readonly RegionRuleConfig[] = mergeRegionsWithOverrides(
   ALL_STATE_REGION_CATALOG,
   ALL_REGION_OVERRIDES,
 );
+
+/** Federal states that currently have at least one populated catalog region. */
+const ACTIVE_STATE_IDS: readonly StateId[] = STATE_IDS.filter((sid) =>
+  REGIONS.some((region) => region.stateId === sid),
+);
+
+function isAllGermanyActive(
+  regions: readonly RegionRuleConfig[] = REGIONS,
+): boolean {
+  const activeStateIds = new Set(regions.map((r) => r.stateId));
+  return activeStateIds.size === STATE_IDS.length;
+}
 
 export const DISTRICT_BY_ID: Readonly<Record<DistrictId, DistrictConfig>> =
   DISTRICTS.reduce(
@@ -577,13 +650,34 @@ export function formatStateList(
   return joinGermanConjunction(labels, mode === "short" ? "&" : "und");
 }
 
+const NORTHERN_GERMANY_STATE_SET: ReadonlySet<StateId> = new Set([
+  "ni",
+  "sh",
+  "hh",
+  "hb",
+]);
+
 export function formatCoverageHeadline(
   regions: readonly RegionRuleConfig[] = REGIONS,
   districts: readonly DistrictConfig[] = DISTRICTS,
 ): string {
   const activeStateIds = new Set(regions.map((r) => r.stateId));
-  if (activeStateIds.size > 1) {
+  if (activeStateIds.size === STATE_IDS.length) {
+    return "Deutschland";
+  }
+  if (
+    activeStateIds.size === NORTHERN_GERMANY_STATE_SET.size &&
+    Array.from(activeStateIds).every((sid) =>
+      NORTHERN_GERMANY_STATE_SET.has(sid),
+    )
+  ) {
     return `Norddeutschland (${formatStateList("short", regions)})`;
+  }
+  if (activeStateIds.size > 5) {
+    return `Deutschland (${activeStateIds.size} Bundesländer)`;
+  }
+  if (activeStateIds.size > 1) {
+    return formatStateList("short", regions);
   }
   const activeDistrictIds = new Set(regions.map((r) => r.districtId));
   const activeDistricts = districts.filter((d) => activeDistrictIds.has(d.id));
@@ -613,9 +707,12 @@ export function buildPrivateProjectDisclaimerText(
   districts: readonly DistrictConfig[] = DISTRICTS,
 ): string {
   const activeStateIds = new Set(regions.map((r) => r.stateId));
+  if (activeStateIds.size === STATE_IDS.length) {
+    return `Diese Karte ist ein privates, nicht-kommerzielles Informationsprojekt für alle ${regions.length} Städte, Gemeinden, Ämter, Samtgemeinden, Verbandsgemeinden, Verwaltungsgemeinschaften, Bezirke und gemeindefreien Gebiete in allen 16 deutschen Bundesländern samt ihrer Landkreise, Kreise und kreisfreien Städte. Es besteht keinerlei Verbindung, Beauftragung oder Freigabe durch den Bund, die Bundesländer, Landkreise, Kreise, Kommunen oder deren Behörden. Rechtsverbindliche Auskünfte erteilen ausschließlich die jeweiligen amtlichen Bekanntmachungen sowie die zuständigen Ordnungsämter.`;
+  }
   if (activeStateIds.size > 1) {
     const stateNames = formatStateList("full", regions);
-    return `Diese Karte ist ein privates, nicht-kommerzielles Informationsprojekt für alle ${regions.length} Gebiete in ${stateNames} samt ihrer Landkreise, Kreise, Region Hannover, kreisfreien Städte, Städte, Ämter, Samtgemeinden, Gemeinden, Bezirke und gemeindefreien Gebiete. Es besteht keinerlei Verbindung, Beauftragung oder Freigabe durch die genannten Bundesländer, Landkreise, Kreise, Kommunen oder deren Behörden. Rechtsverbindliche Auskünfte erteilen ausschließlich die jeweiligen amtlichen Bekanntmachungen sowie die zuständigen Ordnungsämter.`;
+    return `Diese Karte ist ein privates, nicht-kommerzielles Informationsprojekt für alle ${regions.length} Gebiete in ${stateNames} samt ihrer Landkreise, Kreise, Region Hannover, kreisfreien Städte, Städte, Ämter, Samtgemeinden, Verbandsgemeinden, Gemeinden, Bezirke und gemeindefreien Gebiete. Es besteht keinerlei Verbindung, Beauftragung oder Freigabe durch die genannten Bundesländer, Landkreise, Kreise, Kommunen oder deren Behörden. Rechtsverbindliche Auskünfte erteilen ausschließlich die jeweiligen amtlichen Bekanntmachungen sowie die zuständigen Ordnungsämter.`;
   }
 
   const activeDistrictIds = new Set(regions.map((r) => r.districtId));

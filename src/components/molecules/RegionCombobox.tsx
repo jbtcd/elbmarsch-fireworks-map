@@ -237,7 +237,8 @@ export function RegionCombobox({
     setAddressError(false);
 
     const timer = setTimeout(() => {
-      const [minLon, minLat, maxLon, maxLat] = MAP_CONFIG.addressSearch.bbox;
+      const [minLon, minLat, maxLon, maxLat] =
+        regionsIndex?.bounds ?? MAP_CONFIG.addressSearch.bbox;
       const params = new URLSearchParams({
         q: trimmed,
         lang: "de",
@@ -286,7 +287,7 @@ export function RegionCombobox({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [allowPhoton, isOpen, query]);
+  }, [allowPhoton, isOpen, query, regionsIndex?.bounds]);
 
   const searchResult = useMemo(
     () =>

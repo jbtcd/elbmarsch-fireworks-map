@@ -1,0 +1,10 @@
+{
+  "stateId": "st",
+  "stateName": "Sachsen-Anhalt",
+  "arsPrefix": "15",
+  "osmExtractFilename": "sachsen-anhalt-latest.osm.pbf",
+  "osmTimestamp": null,
+  "districtCount": 0,
+  "regionCount": 0,
+  "regions": []
+}

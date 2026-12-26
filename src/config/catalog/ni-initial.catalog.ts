@@ -11,12 +11,18 @@ export type DistrictKind =
   | "landkreis"
   | "kreis"
   | "region"
+  | "staedteregion"
+  | "regionalverband"
   | "kreisfreie_stadt"
   | "stadtstaat";
 
 export type RegionKind =
   | "samtgemeinde"
   | "amt"
+  | "verbandsgemeinde"
+  | "verwaltungsgemeinschaft"
+  | "gemeindeverwaltungsverband"
+  | "verwaltungsverband"
   | "einheitsgemeinde"
   | "stadt"
   | "kreisfreie_stadt"
@@ -27,6 +33,10 @@ export type RegionKind =
 export const REGION_KIND_LABELS: Readonly<Record<RegionKind, string>> = {
   samtgemeinde: "Samtgemeinde",
   amt: "Amt",
+  verbandsgemeinde: "Verbandsgemeinde",
+  verwaltungsgemeinschaft: "Verwaltungsgemeinschaft",
+  gemeindeverwaltungsverband: "Gemeindeverwaltungsverband",
+  verwaltungsverband: "Verwaltungsverband",
   einheitsgemeinde: "Einheitsgemeinde",
   stadt: "Stadt",
   kreisfreie_stadt: "Kreisfreie Stadt",

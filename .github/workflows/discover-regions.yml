@@ -1,0 +1,270 @@
+name: Discover OSM Administrative Regions
+
+on:
+  workflow_dispatch:
+    inputs:
+      states:
+        description: "States to discover: 'missing', 'all', or comma-separated IDs (e.g. 'be,mv,bb')"
+        required: true
+        default: "missing"
+        type: string
+      branch_name:
+        description: "Branch name for the generated catalog Pull Request"
+        required: true
+        default: "chore/discover-germany-regions"
+        type: string
+      create_pr:
+        description: "Push generated catalogs to branch and open/update a Pull Request"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: "discover-regions"
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    name: Discover State Catalogs (${{ inputs.states }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository (SHA-256)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::${AUTH_HEADER}"
+
+          TARGET_REF="${GITHUB_REF:-refs/heads/main}"
+          REMOTE_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+
+          if [ -d .git ]; then
+            CURRENT_FORMAT="$(git rev-parse --show-object-format 2>/dev/null || true)"
+            if [ "${CURRENT_FORMAT}" != "sha256" ]; then
+              rm -rf .git
+            fi
+          fi
+
+          if [ ! -d .git ]; then
+            git init --object-format=sha256
+          fi
+
+          if git remote get-url origin >/dev/null 2>&1; then
+            git remote set-url origin "${REMOTE_URL}"
+          else
+            git remote add origin "${REMOTE_URL}"
+          fi
+
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            fetch --no-tags --depth=1 origin "${TARGET_REF}"
+          git checkout --detach --force FETCH_HEAD
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install osmium-tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends osmium-tool
+          osmium --version
+
+      - name: Discover requested state catalogs sequentially
+        shell: bash
+        env:
+          INPUT_STATES: ${{ inputs.states }}
+        run: |
+          set -euo pipefail
+
+          UA="elbmarsch-fireworks-map/1.0 (+https://github.com/${GITHUB_REPOSITORY})"
+          CACHE_DIR=".cache/geofabrik"
+          mkdir -p "${CACHE_DIR}"
+
+          PLAN_TSV="$(bun -e '
+            import { existsSync, readFileSync } from "node:fs";
+            import path from "node:path";
+            import { GEOFABRIK_EXTRACT_BY_ID, PRIMARY_EXTRACT_ID_BY_STATE } from "./src/config/data-source.config";
+            import { isStateId, STATE_IDS, type StateId } from "./src/config/states.config";
+
+            const raw = (process.env.INPUT_STATES ?? "missing").trim().toLowerCase();
+            let selected: StateId[];
+            if (raw === "all") {
+              selected = [...STATE_IDS];
+            } else if (raw === "missing") {
+              selected = STATE_IDS.filter((sid) => {
+                const p = path.join("src/config/catalog", `${sid}.generated.json`);
+                if (!existsSync(p)) return true;
+                const parsed = JSON.parse(readFileSync(p, "utf8")) as { regions?: unknown[] };
+                return !Array.isArray(parsed.regions) || parsed.regions.length === 0;
+              });
+            } else {
+              selected = [];
+              for (const part of raw.split(",").map((s) => s.trim()).filter(Boolean)) {
+                if (!isStateId(part)) {
+                  throw new Error(`Invalid state ID "${part}". Valid values: all, missing, ${STATE_IDS.join(", ")}`);
+                }
+                if (!selected.includes(part)) selected.push(part);
+              }
+            }
+
+            for (const sid of selected) {
+              const extId = PRIMARY_EXTRACT_ID_BY_STATE[sid];
+              const ext = GEOFABRIK_EXTRACT_BY_ID[extId];
+              if (!ext) throw new Error(`Missing extract config for ${sid} (${extId})`);
+              console.log([sid, ext.id, ext.filename, ext.url, ext.md5Url].join("\t"));
+            }
+          ')"
+
+          if [ -z "${PLAN_TSV}" ]; then
+            echo "All requested state catalogs are already populated. Nothing to discover."
+            exit 0
+          fi
+
+          IDX=0
+          while IFS=$'\t' read -r STATE_ID EXT_ID FILENAME URL MD5_URL; do
+            [ -n "${STATE_ID}" ] || continue
+
+            if [ "${IDX}" -gt 0 ]; then
+              echo "Pausing 5s before next Geofabrik download…"
+              sleep 5
+            fi
+            IDX=$((IDX + 1))
+
+            TARGET="${CACHE_DIR}/${FILENAME}"
+            TMP_PATH="${TARGET}.tmp"
+            MD5_PATH="${TARGET}.md5"
+
+            echo "=== [${STATE_ID}] Fetching ${FILENAME} (${URL}) ==="
+            curl -4 --fail --location --show-error \
+              --retry 5 --retry-all-errors --retry-delay 15 \
+              --connect-timeout 20 \
+              -A "${UA}" \
+              -o "${TMP_PATH}" \
+              "${URL}"
+
+            if [ -n "${MD5_URL}" ]; then
+              curl -4 --fail --location --show-error \
+                --retry 5 --retry-all-errors --retry-delay 15 \
+                --connect-timeout 20 \
+                -A "${UA}" \
+                -o "${MD5_PATH}" \
+                "${MD5_URL}"
+              EXPECTED_MD5="$(awk 'NR==1 {print $1}' "${MD5_PATH}")"
+              printf '%s  %s\n' "${EXPECTED_MD5}" "${TMP_PATH}" | md5sum -c -
+              rm -f "${MD5_PATH}"
+            fi
+
+            mv -f "${TMP_PATH}" "${TARGET}"
+
+            echo "=== [${STATE_ID}] Running bun run discover:regions -- --state=${STATE_ID} ==="
+            bun run discover:regions -- --state="${STATE_ID}"
+
+            # Immediately remove the raw PBF so runner disk stays clean across many states
+            rm -f "${TARGET}"
+          done <<< "${PLAN_TSV}"
+
+      - name: Verify TypeScript & discovery unit tests
+        run: |
+          bun run typecheck
+          bun test tests/region-discovery.test.ts tests/osm-selector.test.ts tests/spatial-utils.test.ts tests/geofabrik.test.ts
+
+      - name: Write discovery summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun -e '
+            import { appendFileSync, readFileSync } from "node:fs";
+            import { STATE_CONFIGS } from "./src/config/states.config";
+
+            const lines = [
+              "## Discovered Administrative Region Catalogs",
+              "",
+              "| State | Code | Districts | Regions | Status |",
+              "|---|---|---:|---:|---|",
+            ];
+            let totalDistricts = 0;
+            let totalRegions = 0;
+            let activeCount = 0;
+
+            for (const s of STATE_CONFIGS) {
+              const cat = JSON.parse(
+                readFileSync(`src/config/catalog/${s.id}.generated.json`, "utf8"),
+              ) as { districtCount: number; regionCount: number };
+              totalDistricts += cat.districtCount;
+              totalRegions += cat.regionCount;
+              if (cat.regionCount > 0) activeCount += 1;
+              lines.push(
+                `| ${s.name} | \`${s.id}\` | ${cat.districtCount} | ${cat.regionCount} | ${cat.regionCount > 0 ? "Populated" : "Pending"} |`,
+              );
+            }
+
+            lines.push(
+              `| **Total (${activeCount}/16 states)** | | **${totalDistricts}** | **${totalRegions}** | |`,
+              "",
+            );
+
+            const summary = lines.join("\n");
+            console.log(summary);
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+            }
+          '
+
+      - name: Commit & open Pull Request with updated catalogs
+        if: ${{ inputs.create_pr != false }}
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          PR_BRANCH: ${{ inputs.branch_name }}
+          INPUT_STATES: ${{ inputs.states }}
+        run: |
+          set -euo pipefail
+
+          if git diff --quiet -- src/config/catalog/; then
+            echo "No changes in src/config/catalog/ — skipping commit/PR."
+            exit 0
+          fi
+
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::${AUTH_HEADER}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "${PR_BRANCH}"
+          git add src/config/catalog/*.generated.json
+          git commit -m "chore(catalog): discover OSM regions (${INPUT_STATES})"
+
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            push --force origin "HEAD:refs/heads/${PR_BRANCH}"
+
+          BASE_BRANCH="${GITHUB_REF_NAME:-main}"
+          EXISTING_PR="$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "${PR_BRANCH}" --state open --json number --jq '.[0].number // empty')"
+
+          if [ -z "${EXISTING_PR}" ]; then
+            gh pr create \
+              --repo "${GITHUB_REPOSITORY}" \
+              --base "${BASE_BRANCH}" \
+              --head "${PR_BRANCH}" \
+              --title "chore(catalog): discover OSM administrative regions (${INPUT_STATES})" \
+              --body "Automated region discovery generated by \`.github/workflows/discover-regions.yml\` for \`${INPUT_STATES}\`.
+
+          Review the workflow run summary for district/region counts, coastal water flags, and any inland gap diagnostics. After merging, trigger **Refresh OpenStreetMap Geodata** to build PMTiles for the newly activated states."
+          else
+            echo "Updated existing Pull Request #${EXISTING_PR} on branch ${PR_BRANCH}."
+          fi

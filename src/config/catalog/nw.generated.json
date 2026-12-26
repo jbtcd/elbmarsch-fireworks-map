@@ -1,0 +1,10 @@
+{
+  "stateId": "nw",
+  "stateName": "Nordrhein-Westfalen",
+  "arsPrefix": "05",
+  "osmExtractFilename": "nordrhein-westfalen-latest.osm.pbf",
+  "osmTimestamp": null,
+  "districtCount": 0,
+  "regionCount": 0,
+  "regions": []
+}

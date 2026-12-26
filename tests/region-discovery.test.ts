@@ -6,6 +6,7 @@ import {
   assignCollisionFreeSlugs,
   classifyDistrictKind,
   classifyRegionKind,
+  filterCityStateBezirke,
   filterHamburgBezirke,
   formatRegionDisplayName,
   type GeneratedStateCatalog,
@@ -121,13 +122,18 @@ describe("region-discovery pure helpers", () => {
     expect(hbCity?.stateId).toBe("hb");
     expect(hbCity?.isFullMunicipalityKey).toBe(true);
 
-    const nrwOther = parseGermanArs("05770");
-    expect(nrwOther?.stateId).toBeNull();
+    const nrwDistrict = parseGermanArs("05770");
+    expect(nrwDistrict?.stateId).toBe("nw");
+    expect(parseGermanArs("091620000000")?.stateId).toBe("by");
+    expect(parseGermanArs("110000000000")?.stateId).toBe("be");
+    expect(parseGermanArs("13073")?.stateId).toBe("mv");
+    expect(parseGermanArs("160510000000")?.stateId).toBe("th");
+    expect(parseGermanArs("99770")?.stateId).toBeNull();
     expect(parseGermanArs("")).toBeNull();
     expect(parseGermanArs(null)).toBeNull();
   });
 
-  test("classifyDistrictKind, classifyRegionKind, and formatRegionDisplayName handle SH/NI/HH/HB conventions", () => {
+  test("classifyDistrictKind, classifyRegionKind, and formatRegionDisplayName handle Germany-wide administrative conventions", () => {
     expect(
       classifyDistrictKind({
         stateId: "ni",
@@ -136,6 +142,96 @@ describe("region-discovery pure helpers", () => {
         adminLevel: "6",
       }),
     ).toBe("region");
+
+    expect(
+      classifyDistrictKind({
+        stateId: "nw",
+        name: "Städteregion Aachen",
+        ars: parseGermanArs("05334"),
+        adminLevel: "6",
+      }),
+    ).toBe("staedteregion");
+
+    expect(
+      classifyDistrictKind({
+        stateId: "sl",
+        name: "Regionalverband Saarbrücken",
+        ars: parseGermanArs("10041"),
+        adminLevel: "6",
+      }),
+    ).toBe("regionalverband");
+
+    expect(
+      classifyDistrictKind({
+        stateId: "be",
+        name: "Berlin",
+        ars: parseGermanArs("110000000000"),
+        adminLevel: "4",
+      }),
+    ).toBe("stadtstaat");
+
+    expect(
+      classifyRegionKind({
+        stateId: "be",
+        adminLevel: "9",
+        rawName: "Mitte",
+        namePrefix: "Bezirk",
+        ars: null,
+      }),
+    ).toBe("bezirk");
+
+    expect(
+      classifyRegionKind({
+        stateId: "rp",
+        adminLevel: "7",
+        rawName: "Konz",
+        namePrefix: "Verbandsgemeinde",
+        ars: parseGermanArs("072355003"),
+      }),
+    ).toBe("verbandsgemeinde");
+
+    expect(
+      formatRegionDisplayName({
+        rawName: "Konz",
+        namePrefix: "Verbandsgemeinde",
+        kind: "verbandsgemeinde",
+      }),
+    ).toEqual({
+      name: "Verbandsgemeinde Konz",
+      shortLabel: "Konz",
+    });
+
+    expect(
+      classifyRegionKind({
+        stateId: "by",
+        adminLevel: "7",
+        rawName: "Mammendorf",
+        namePrefix: "Verwaltungsgemeinschaft",
+        ars: parseGermanArs("091795140"),
+      }),
+    ).toBe("verwaltungsgemeinschaft");
+
+    expect(
+      classifyRegionKind({
+        stateId: "bw",
+        adminLevel: "7",
+        rawName: "Gemeindeverwaltungsverband Donaueschingen",
+        namePrefix: null,
+        ars: parseGermanArs("083265001"),
+      }),
+    ).toBe("gemeindeverwaltungsverband");
+
+    expect(
+      classifyRegionKind({
+        stateId: "sn",
+        adminLevel: "7",
+        rawName: "Verwaltungsverband Eilenburg-West",
+        namePrefix: null,
+        ars: parseGermanArs("147305001"),
+      }),
+    ).toBe("verwaltungsverband");
+
+    expect(filterCityStateBezirke).toBe(filterHamburgBezirke);
 
     expect(
       classifyDistrictKind({

@@ -9,7 +9,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Vielen Dank für deine Mithilfe! Mit diesem Formular kannst du fehlende Objekte oder Flächen in **Niedersachsen, Schleswig-Holstein, Hamburg und Bremen** melden.
+        Vielen Dank für deine Mithilfe! Mit diesem Formular kannst du fehlende Objekte oder Flächen im abgedeckten Gebiet melden.
 
         > **Hinweis zum Datenschutz:** Diese Meldung ist **öffentlich einsehbar**. Bitte trage **keine Namen, Telefonnummern oder privaten Details von Eigentümern/Anwohnern** ein – Bundesland, Kreis/Bezirk, Kommune, Straße und Art des Objekts reichen aus.
 
@@ -37,10 +37,22 @@ body:
       label: "Bundesland"
       description: "In welchem Bundesland liegt das Objekt oder die Fläche?"
       options:
-        - "Niedersachsen"
-        - "Schleswig-Holstein"
-        - "Hamburg"
+        - "Baden-Württemberg"
+        - "Bayern"
+        - "Berlin"
+        - "Brandenburg"
         - "Bremen"
+        - "Hamburg"
+        - "Hessen"
+        - "Mecklenburg-Vorpommern"
+        - "Niedersachsen"
+        - "Nordrhein-Westfalen"
+        - "Rheinland-Pfalz"
+        - "Saarland"
+        - "Sachsen"
+        - "Sachsen-Anhalt"
+        - "Schleswig-Holstein"
+        - "Thüringen"
         - "Grenzbereich / unsicher"
     validations:
       required: true

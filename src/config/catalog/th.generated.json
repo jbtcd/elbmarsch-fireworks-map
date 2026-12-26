@@ -1,0 +1,10 @@
+{
+  "stateId": "th",
+  "stateName": "Freistaat Thüringen",
+  "arsPrefix": "16",
+  "osmExtractFilename": "thueringen-latest.osm.pbf",
+  "osmTimestamp": null,
+  "districtCount": 0,
+  "regionCount": 0,
+  "regions": []
+}

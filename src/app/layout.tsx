@@ -1,21 +1,27 @@
 import type { Metadata, Viewport } from "next";
 import type { JSX, ReactNode } from "react";
+import {
+  formatCoverageHeadline,
+  formatStateList,
+  isAllGermanyActive,
+} from "@/config/rules.config";
 import { SITE_CONFIG } from "@/config/site.config";
 import { withBasePath } from "@/lib/base-path";
 import "./globals.css";
 
-const PAGE_TITLE =
-  "Feuerwerksverbotszonen – Norddeutschland (NI, SH, HH & HB)";
-const PAGE_DESCRIPTION =
-  "Interaktive Orientierungskarte der Feuerwerksverbotszonen (Kategorie F2) für Niedersachsen, Schleswig-Holstein, Hamburg und Bremen. Privates Projekt auf Basis von OpenStreetMap.";
-const SOCIAL_DESCRIPTION =
-  "Wo ist Feuerwerk (Kat. F2) in Niedersachsen, Schleswig-Holstein, Hamburg & Bremen verboten? Unverbindliche Orientierungskarte mit Abständen & Gründen.";
+const COVERAGE_HEADLINE = formatCoverageHeadline();
+const COVERAGE_PROSE = isAllGermanyActive()
+  ? "ganz Deutschland (alle 16 Bundesländer)"
+  : formatStateList("full");
+
+const PAGE_TITLE = `Feuerwerksverbotszonen – ${COVERAGE_HEADLINE}`;
+const PAGE_DESCRIPTION = `Interaktive Orientierungskarte der Feuerwerksverbotszonen (Kategorie F2) für ${COVERAGE_PROSE}. Privates Projekt auf Basis von OpenStreetMap.`;
+const SOCIAL_DESCRIPTION = `Wo ist Feuerwerk (Kat. F2) in ${COVERAGE_HEADLINE} verboten? Unverbindliche Orientierungskarte mit Abständen & Gründen.`;
 
 export const metadata: Metadata = {
   title: PAGE_TITLE,
   description: PAGE_DESCRIPTION,
-  applicationName:
-    "Feuerwerksverbotszonen – Norddeutschland (NI, SH, HH & HB)",
+  applicationName: PAGE_TITLE,
   alternates: {
     canonical: `${SITE_CONFIG.siteUrl}/`,
   },

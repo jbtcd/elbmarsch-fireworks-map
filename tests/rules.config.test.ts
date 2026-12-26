@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { MAP_CONFIG } from "../src/config/map.config";
 import {
+  ACTIVE_STATE_IDS,
   buildDefaultLegalNotice,
   buildPrivateProjectDisclaimerText,
   DEFAULT_ZONE_CATEGORIES,
@@ -23,6 +24,7 @@ import {
   getRegionById,
   getRegionsByDistrict,
   getStateById,
+  isAllGermanyActive,
   isDistrictId,
   isRegionId,
   isStateId,
@@ -334,15 +336,29 @@ describe("rules.config pure resolvers", () => {
     expect(getMaxBufferMeters(undefined, SYNTHETIC_REGIONS)).toBe(300);
   });
 
-  test("StateId, STATE_CONFIGS, DistrictKind, extended RegionKind, and OsmAdminLevel schema are valid", () => {
-    expect(STATE_IDS).toEqual(["ni", "sh", "hh", "hb"]);
-    expect(STATE_CONFIGS.length).toBe(4);
+  test("StateId, STATE_CONFIGS, DistrictKind, extended RegionKind, and OsmAdminLevel schema are valid for all 16 German states", () => {
+    expect(STATE_IDS.length).toBe(16);
+    expect(STATE_CONFIGS.length).toBe(16);
+    expect(ACTIVE_STATE_IDS).toEqual(["ni", "sh", "hh", "hb"]);
+    expect(isAllGermanyActive()).toBe(false);
 
     const expectedArs: Readonly<Record<StateId, string>> = {
-      ni: "03",
       sh: "01",
       hh: "02",
+      ni: "03",
       hb: "04",
+      nw: "05",
+      he: "06",
+      rp: "07",
+      bw: "08",
+      by: "09",
+      sl: "10",
+      be: "11",
+      bb: "12",
+      mv: "13",
+      sn: "14",
+      st: "15",
+      th: "16",
     };
 
     for (const id of STATE_IDS) {
@@ -352,13 +368,15 @@ describe("rules.config pure resolvers", () => {
       expect(state.name.length).toBeGreaterThan(0);
       expect(state.shortLabel.length).toBeGreaterThan(0);
     }
-    expect(isStateId("by")).toBe(false);
+    expect(isStateId("xx")).toBe(false);
     expect(isStateId(null)).toBe(false);
 
     const validDistrictKinds = new Set<DistrictKind>([
       "landkreis",
       "kreis",
       "region",
+      "staedteregion",
+      "regionalverband",
       "kreisfreie_stadt",
       "stadtstaat",
     ]);
@@ -370,6 +388,10 @@ describe("rules.config pure resolvers", () => {
     const allRegionKinds: readonly RegionKind[] = [
       "samtgemeinde",
       "amt",
+      "verbandsgemeinde",
+      "verwaltungsgemeinschaft",
+      "gemeindeverwaltungsverband",
+      "verwaltungsverband",
       "einheitsgemeinde",
       "stadt",
       "kreisfreie_stadt",
@@ -388,7 +410,7 @@ describe("rules.config pure resolvers", () => {
       expect(region.specialRegionalBanNotice).toBeUndefined();
     }
 
-    // Default legal notice builder supports all administrative kinds with accurate German grammar
+    // Default legal notice builder supports all Germany-wide administrative kinds
     expect(
       buildDefaultLegalNotice({ kind: "amt", name: "Amt Hohe Elbgeest" })
         .authorityName,
@@ -397,6 +419,30 @@ describe("rules.config pure resolvers", () => {
       buildDefaultLegalNotice({ kind: "amt", name: "Hohe Elbgeest" })
         .authorityName,
     ).toBe("Ordnungsamt des Amtes Hohe Elbgeest");
+    expect(
+      buildDefaultLegalNotice({
+        kind: "verbandsgemeinde",
+        name: "Verbandsgemeinde Konz",
+      }).authorityName,
+    ).toBe("Ordnungsamt der Verbandsgemeinde Konz");
+    expect(
+      buildDefaultLegalNotice({
+        kind: "verwaltungsgemeinschaft",
+        name: "Verwaltungsgemeinschaft Mammendorf",
+      }).authorityName,
+    ).toBe("Ordnungsamt der Verwaltungsgemeinschaft Mammendorf");
+    expect(
+      buildDefaultLegalNotice({
+        kind: "gemeindeverwaltungsverband",
+        name: "Gemeindeverwaltungsverband Donaueschingen",
+      }).authorityName,
+    ).toBe("Ordnungsamt des Gemeindeverwaltungsverbands Donaueschingen");
+    expect(
+      buildDefaultLegalNotice({
+        kind: "verwaltungsverband",
+        name: "Verwaltungsverband Eilenburg-West",
+      }).authorityName,
+    ).toBe("Ordnungsamt des Verwaltungsverbands Eilenburg-West");
     expect(
       buildDefaultLegalNotice({ kind: "bezirk", name: "Bezirk Altona" })
         .authorityName,
@@ -416,6 +462,22 @@ describe("rules.config pure resolvers", () => {
         name: "Freie und Hansestadt Hamburg",
       }).authorityName,
     ).toBe("Freie und Hansestadt Hamburg (Ordnungsbehörde)");
+
+    // Dynamic full-Germany headline & disclaimer switch automatically at 16 states
+    const syntheticAllGermany: readonly RegionRuleConfig[] = STATE_IDS.map(
+      (sid, idx) => ({
+        ...REGIONS[0]!,
+        id: `synthetic_${sid}`,
+        stateId: sid,
+        districtId: `dist_${sid}`,
+        osmRelationId: 900_000 + idx,
+      }),
+    );
+    expect(isAllGermanyActive(syntheticAllGermany)).toBe(true);
+    expect(formatCoverageHeadline(syntheticAllGermany)).toBe("Deutschland");
+    expect(buildPrivateProjectDisclaimerText(syntheticAllGermany)).toContain(
+      "allen 16 deutschen Bundesländern",
+    );
   });
 
   test("stateLegalDefaults follows global -> state -> region override precedence", () => {

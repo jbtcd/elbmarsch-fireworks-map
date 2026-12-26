@@ -1,0 +1,10 @@
+{
+  "stateId": "bw",
+  "stateName": "Baden-Württemberg",
+  "arsPrefix": "08",
+  "osmExtractFilename": "baden-wuerttemberg-latest.osm.pbf",
+  "osmTimestamp": null,
+  "districtCount": 0,
+  "regionCount": 0,
+  "regions": []
+}

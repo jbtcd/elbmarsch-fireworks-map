@@ -65,6 +65,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Download geodata from GitHub Release (data-latest)
+        if: ${{ vars.DATA_BASE_URL == '' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -104,12 +105,13 @@ jobs:
           NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
           # Override NEXT_PUBLIC_SITE_URL (e.g. "https://example.de") when switching to a custom domain
           NEXT_PUBLIC_SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
-          # Optional opt-in: offload PMTiles & JSON reads to an external range-capable CDN/R2 bucket
-          # (zero frontend code changes required — defaults to Same-Origin /data/ on GitHub Pages)
-          # NEXT_PUBLIC_DATA_BASE_URL: https://tiles.example.de
+          # Optional opt-in: set repository variable DATA_BASE_URL (e.g. Cloudflare R2 public origin)
+          # to serve PMTiles & JSON externally and keep GitHub Pages artifact lightweight.
+          NEXT_PUBLIC_DATA_BASE_URL: ${{ vars.DATA_BASE_URL }}
         run: bun run build
 
       - name: Verify exported geodata assets in out/data/
+        if: ${{ vars.DATA_BASE_URL == '' }}
         shell: bash
         run: |
           set -euo pipefail
