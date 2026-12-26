@@ -1,3 +1,4 @@
+import { createReadStream } from "node:fs";
 import type { Feature, GeoJsonProperties, Geometry } from "geojson";
 
 export type OsmTagOperator = "exists" | "=" | "!=" | "~" | "!~";
@@ -338,6 +339,52 @@ export function deriveOsmiumTagsFilterArgs(
 
 function isOsmElementType(value: unknown): value is OsmElementType {
   return value === "node" || value === "way" || value === "relation";
+}
+
+/**
+ * Streams an RFC 8142 GeoJSONSeq / NDJSON file strictly split on ASCII LF
+ * (`0x0A`). Unlike `node:readline`, this NEVER splits on Unicode U+2028
+ * (Line Separator), U+2029 (Paragraph Separator), or bare CR inside valid
+ * JSON string values emitted by `osmium export -f geojsonseq`.
+ */
+export async function* iterateLfLines(
+  filePath: string,
+): AsyncGenerator<string> {
+  const stream = createReadStream(filePath);
+  const chunks: Buffer[] = [];
+  let totalCarryBytes = 0;
+
+  for await (const rawChunk of stream) {
+    const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
+    let offset = 0;
+    let nlIdx = chunk.indexOf(0x0a, offset);
+
+    while (nlIdx !== -1) {
+      const slice = chunk.subarray(offset, nlIdx);
+      if (chunks.length === 0) {
+        yield slice.toString("utf8");
+      } else {
+        chunks.push(slice);
+        yield Buffer.concat(chunks, totalCarryBytes + slice.length).toString(
+          "utf8",
+        );
+        chunks.length = 0;
+        totalCarryBytes = 0;
+      }
+      offset = nlIdx + 1;
+      nlIdx = chunk.indexOf(0x0a, offset);
+    }
+
+    if (offset < chunk.length) {
+      const tail = chunk.subarray(offset);
+      chunks.push(tail);
+      totalCarryBytes += tail.length;
+    }
+  }
+
+  if (chunks.length > 0) {
+    yield Buffer.concat(chunks, totalCarryBytes).toString("utf8");
+  }
 }
 
 /**

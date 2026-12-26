@@ -10,11 +10,10 @@
  * under `src/config/catalog/<state>.generated.json`.
  */
 
-import { createReadStream, existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import readline from "node:readline";
 import {
   area,
   bbox,
@@ -49,7 +48,7 @@ import {
   runOsmiumCommand,
   verifyOsmiumInstalled,
 } from "./lib/geofabrik";
-import { parseGeoJsonSeqLine } from "./lib/osm-selector";
+import { iterateLfLines, parseGeoJsonSeqLine } from "./lib/osm-selector";
 import {
   assignCollisionFreeSlugs,
   bboxesOverlap2D,
@@ -335,12 +334,7 @@ async function extractAdminRelationsFromPbf(
     "9": new Map(),
   };
 
-  const rl = readline.createInterface({
-    input: createReadStream(geojsonSeq, { encoding: "utf8" }),
-    crlfDelay: Infinity,
-  });
-
-  for await (const line of rl) {
+  for await (const line of iterateLfLines(geojsonSeq)) {
     const parsed = parseGeoJsonSeqLine(line);
     if (!parsed || parsed.osmType !== "relation" || parsed.osmId === null) {
       continue;

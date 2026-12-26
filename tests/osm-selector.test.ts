@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import {
   compileOsmSelector,
   deriveOsmiumTagsFilterArgs,
   deriveOsmiumTagsFilterForSelector,
+  iterateLfLines,
   matchesOsmSelector,
   parseGeoJsonSeqLine,
   parseOsmSelector,
@@ -171,5 +175,30 @@ describe("RFC 8142 geojsonseq line parser", () => {
     const parsed = parseGeoJsonSeqLine(line);
     expect(parsed?.osmKey).toBe("node/42");
     expect(parsed?.properties.amenity).toBe("fuel");
+  });
+
+  test("iterateLfLines preserves Unicode U+2028/U+2029 line/paragraph separators inside OSM JSON string values", async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "geojsonseq-lf-test-"));
+    try {
+      const seqPath = path.join(tmpDir, "records.geojsonseq");
+      const rec1 = `\u001e{"type":"Feature","geometry":{"type":"Point","coordinates":[8.77,50.81]},"properties":{"@type":"node","@id":101,"name":"Marburg\u2028Kirche","note":"Zeile 1\u2029Zeile 2"}}`;
+      const rec2 = `\u001e{"type":"Feature","geometry":{"type":"Point","coordinates":[8.78,50.82]},"properties":{"@type":"way","@id":202,"amenity":"place_of_worship"}}`;
+      await writeFile(seqPath, `${rec1}\n${rec2}\n`, "utf8");
+
+      const parsedIds: number[] = [];
+      const names: unknown[] = [];
+      for await (const line of iterateLfLines(seqPath)) {
+        const feat = parseGeoJsonSeqLine(line);
+        if (feat?.osmId != null) {
+          parsedIds.push(feat.osmId);
+          names.push(feat.properties.name);
+        }
+      }
+
+      expect(parsedIds).toEqual([101, 202]);
+      expect(names[0]).toBe("Marburg\u2028Kirche");
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });

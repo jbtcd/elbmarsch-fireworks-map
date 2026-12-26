@@ -281,12 +281,12 @@ export const STATE_BUILD_EXTRACT_CONFIG: Readonly<
       "baden-wuerttemberg",
       "saarland",
     ],
-    clipBbox: [6.05, 48.9, 8.6, 51.0],
+    clipBbox: [6.02, 48.88, 8.62, 51.02],
   },
   bw: {
     primaryExtractId: "baden-wuerttemberg",
     neighborExtractIds: ["rheinland-pfalz", "hessen", "bayern"],
-    clipBbox: [7.45, 47.48, 10.58, 49.86],
+    clipBbox: [7.42, 47.44, 10.6, 49.88],
   },
   by: {
     primaryExtractId: "bayern",
@@ -296,12 +296,12 @@ export const STATE_BUILD_EXTRACT_CONFIG: Readonly<
       "thueringen",
       "sachsen",
     ],
-    clipBbox: [8.9, 47.2, 13.92, 50.64],
+    clipBbox: [8.88, 47.18, 13.94, 50.66],
   },
   sl: {
     primaryExtractId: "saarland",
     neighborExtractIds: ["rheinland-pfalz"],
-    clipBbox: [6.3, 49.08, 7.48, 49.7],
+    clipBbox: [6.28, 49.05, 7.5, 49.72],
   },
   be: {
     primaryExtractId: "berlin",
@@ -322,12 +322,12 @@ export const STATE_BUILD_EXTRACT_CONFIG: Readonly<
   mv: {
     primaryExtractId: "mecklenburg-vorpommern",
     neighborExtractIds: ["schleswig-holstein", "niedersachsen", "brandenburg"],
-    clipBbox: [10.52, 53.05, 14.52, 54.76],
+    clipBbox: [10.5, 53.05, 14.55, 55.02],
   },
   sn: {
     primaryExtractId: "sachsen",
     neighborExtractIds: ["brandenburg", "sachsen-anhalt", "thueringen", "bayern"],
-    clipBbox: [11.8, 50.12, 15.1, 51.76],
+    clipBbox: [11.78, 50.1, 15.14, 51.78],
   },
   st: {
     primaryExtractId: "sachsen-anhalt",
@@ -337,7 +337,7 @@ export const STATE_BUILD_EXTRACT_CONFIG: Readonly<
       "sachsen",
       "thueringen",
     ],
-    clipBbox: [10.5, 50.88, 13.26, 53.1],
+    clipBbox: [10.48, 50.86, 13.28, 53.12],
   },
   th: {
     primaryExtractId: "thueringen",

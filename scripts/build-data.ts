@@ -34,7 +34,6 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import readline from "node:readline";
 import {
   area,
   bbox,
@@ -120,6 +119,7 @@ import {
 import {
   compileOsmSelector,
   deriveOsmiumTagsFilterArgs,
+  iterateLfLines,
   type OsmGeoJsonSeqFeature,
   type OsmTagPredicate,
   parseGeoJsonSeqLine,
@@ -1115,12 +1115,7 @@ async function extractAdminBoundaryDataset(
   const level8 = new Map<string, AdminBoundaryCandidate>();
   const level9 = new Map<string, AdminBoundaryCandidate>();
 
-  const rl = readline.createInterface({
-    input: createReadStream(adminSeqPath, { encoding: "utf8" }),
-    crlfDelay: Infinity,
-  });
-
-  for await (const line of rl) {
+  for await (const line of iterateLfLines(adminSeqPath)) {
     const parsed = parseGeoJsonSeqLine(line);
     if (!parsed || !isPolygonalFeature(parsed.feature)) {
       continue;
@@ -1201,12 +1196,7 @@ async function streamDistrictZoneIndex(
   let linesParsed = 0;
   let syntheticId = 0;
 
-  const rl = readline.createInterface({
-    input: createReadStream(districtGeoJsonSeqPath, { encoding: "utf8" }),
-    crlfDelay: Infinity,
-  });
-
-  for await (const line of rl) {
+  for await (const line of iterateLfLines(districtGeoJsonSeqPath)) {
     const parsed: OsmGeoJsonSeqFeature | null = parseGeoJsonSeqLine(line);
     if (!parsed) {
       continue;
@@ -3034,11 +3024,7 @@ async function readRegionFeaturesFromSeq(
   })[] = [];
 
   for (const seqPath of seqPaths) {
-    const rl = readline.createInterface({
-      input: createReadStream(seqPath, { encoding: "utf8" }),
-      crlfDelay: Infinity,
-    });
-    for await (const line of rl) {
+    for await (const line of iterateLfLines(seqPath)) {
       const trimmed = line.trim();
       if (!trimmed) continue;
       features.push(
