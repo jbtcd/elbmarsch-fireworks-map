@@ -127,6 +127,16 @@ const KNOWN_COASTAL_DISTRICT_ARS: ReadonlySet<string> = new Set([
   "13075", // Landkreis Vorpommern-Greifswald
 ]);
 
+/**
+ * Fallback official names for German Kreise/Landkreise whose `admin_level=6`
+ * relation may be clipped at a Geofabrik single-state PBF border or lack an
+ * explicit `de:regionalschluessel` tag in OSM while their child municipalities
+ * carry the valid 5-digit ARS prefix.
+ */
+const KNOWN_DISTRICT_FALLBACK_NAMES: Readonly<Record<string, string>> = {
+  "15084": "Burgenlandkreis",
+} as const;
+
 const VALID_ADMIN_LEVELS = new Set<OsmAdminLevel>(["4", "6", "7", "8", "9"]);
 
 interface DistrictCompletenessDiagnostic {
@@ -357,26 +367,42 @@ async function extractAdminRelationsFromPbf(
     }
 
     const rawArs =
-      typeof props["de:regionalschluessel"] === "string"
+      typeof props["de:regionalschluessel"] === "string" &&
+      props["de:regionalschluessel"].trim().length > 0
         ? props["de:regionalschluessel"].trim()
-        : null;
+        : typeof props["de:amtlicher_gemeindeschluessel"] === "string" &&
+            props["de:amtlicher_gemeindeschluessel"].trim().length > 0
+          ? props["de:amtlicher_gemeindeschluessel"].trim()
+          : null;
     const arsPrefix = rawArs && rawArs.length >= 2 ? rawArs.slice(0, 2) : null;
 
-    // Early streaming filter so unrelated bordering states/countries are never retained in RAM
+    const namePrefix =
+      typeof props["name:prefix"] === "string"
+        ? props["name:prefix"].trim()
+        : null;
+    const isUnincorporatedHint =
+      adminLevel === "8" &&
+      rawArs === null &&
+      /gemeindefrei|gutsbezirk|forst/i.test(`${namePrefix ?? ""} ${rawName}`);
+
+    // Early streaming filter so unrelated bordering states/countries are never retained in RAM.
+    // Keep all admin_level=6 relations (tiny count per PBF) and untagged unincorporated
+    // admin_level=8 candidates so spatial containment can recover missing ARS tags.
     const keepByArs = arsPrefix !== null && allowedArsPrefixes.has(arsPrefix);
-    const keepByHhLevel9 = includeHamburgLevel9 && adminLevel === "9";
-    if (!keepByArs && !keepByHhLevel9) {
+    const keepByCityStateLevel9 = includeHamburgLevel9 && adminLevel === "9";
+    const keepUntaggedDistrict = adminLevel === "6" && rawArs === null;
+    if (
+      !keepByArs &&
+      !keepByCityStateLevel9 &&
+      !keepUntaggedDistrict &&
+      !isUnincorporatedHint
+    ) {
       continue;
     }
 
     if (maps[adminLevel].has(parsed.osmId)) {
       continue;
     }
-
-    const namePrefix =
-      typeof props["name:prefix"] === "string"
-        ? props["name:prefix"].trim()
-        : null;
 
     maps[adminLevel].set(parsed.osmId, {
       osmRelationId: parsed.osmId,
@@ -833,15 +859,103 @@ function discoverTerritorialState(params: {
   const prefix = stateCfg.arsPrefix;
   const warnings: string[] = [];
 
-  const level6 = streamed.byLevel["6"]
-    .filter((c) => c.ars?.startsWith(prefix))
-    .sort((a, b) => a.name.localeCompare(b.name, "de"));
+  const stateLevel4ForFilter = streamed.byLevel["4"].find(
+    (c) => c.ars === prefix || c.ars?.startsWith(prefix),
+  );
+
   const level7 = streamed.byLevel["7"]
     .filter((c) => c.ars?.startsWith(prefix))
     .sort((a, b) => a.name.localeCompare(b.name, "de"));
   const level8 = streamed.byLevel["8"]
     .filter((c) => c.ars?.startsWith(prefix))
     .sort((a, b) => a.name.localeCompare(b.name, "de"));
+
+  // Recover any admin_level=6 district inside the state whose OSM relation lacked an ARS tag
+  // by inferring its 5-digit ARS prefix from the admin_level=7/8 children contained inside it.
+  const taggedLevel6 = streamed.byLevel["6"].filter((c) =>
+    c.ars?.startsWith(prefix),
+  );
+  const taggedArs5 = new Set(
+    taggedLevel6
+      .map((d) => parseGermanArs(d.ars)?.districtPrefix)
+      .filter((x): x is string => Boolean(x)),
+  );
+  const recoveredLevel6: SpatialAdminCandidate[] = [];
+
+  for (const untagged of streamed.byLevel["6"].filter((c) => c.ars === null)) {
+    if (
+      stateLevel4ForFilter &&
+      (!bboxesOverlap2D(untagged.featureBbox, stateLevel4ForFilter.featureBbox) ||
+        !booleanPointInPolygon(
+          pointOnFeature(untagged.feature),
+          stateLevel4ForFilter.feature,
+        ))
+    ) {
+      continue;
+    }
+    const childArsCounts = new Map<string, number>();
+    for (const child of [...level7, ...level8]) {
+      if (!bboxesOverlap2D(child.featureBbox, untagged.featureBbox)) continue;
+      if (booleanPointInPolygon(pointOnFeature(child.feature), untagged.feature)) {
+        const a5 = parseGermanArs(child.ars)?.districtPrefix;
+        if (a5 && !taggedArs5.has(a5)) {
+          childArsCounts.set(a5, (childArsCounts.get(a5) ?? 0) + 1);
+        }
+      }
+    }
+    let bestArs5: string | null = null;
+    let bestCount = 0;
+    for (const [a5, count] of childArsCounts.entries()) {
+      if (count > bestCount) {
+        bestArs5 = a5;
+        bestCount = count;
+      }
+    }
+    if (bestArs5) {
+      taggedArs5.add(bestArs5);
+      recoveredLevel6.push({ ...untagged, ars: bestArs5 });
+      warnings.push(
+        `Recovered untagged admin_level=6 relation/${untagged.osmRelationId} ("${untagged.name}") as ARS ${bestArs5} from ${bestCount} contained child region(s).`,
+      );
+    }
+  }
+
+  // Synthesize a district if its admin_level=6 relation was clipped/missing from the PBF
+  // while its child admin_level=7/8 relations are present (e.g., border districts like Burgenlandkreis).
+  const childByMissingArs5 = new Map<string, SpatialAdminCandidate[]>();
+  for (const child of [...level7, ...level8]) {
+    const a5 = parseGermanArs(child.ars)?.districtPrefix;
+    if (a5 && !taggedArs5.has(a5)) {
+      const list = childByMissingArs5.get(a5) ?? [];
+      list.push(child);
+      childByMissingArs5.set(a5, list);
+    }
+  }
+  for (const [missingArs5, children] of childByMissingArs5.entries()) {
+    const unioned = safeUnionGeometries(children.map((c) => c.feature));
+    if (!unioned) continue;
+    const fallbackName =
+      KNOWN_DISTRICT_FALLBACK_NAMES[missingArs5] ??
+      `Landkreis (ARS ${missingArs5})`;
+    const syntheticRelId = -Number(missingArs5);
+    taggedArs5.add(missingArs5);
+    recoveredLevel6.push({
+      osmRelationId: syntheticRelId,
+      adminLevel: "6",
+      name: fallbackName,
+      namePrefix: null,
+      ars: missingArs5,
+      feature: unioned,
+      featureBbox: bbox(unioned),
+    });
+    warnings.push(
+      `Synthesized missing admin_level=6 district "${fallbackName}" (ARS ${missingArs5}) from ${children.length} child relation(s) because its boundary relation was absent from the PBF.`,
+    );
+  }
+
+  const level6 = [...taggedLevel6, ...recoveredLevel6].sort((a, b) =>
+    a.name.localeCompare(b.name, "de"),
+  );
 
   // Build district registry indexed by 5-digit ARS prefix
   const districtSlugCandidates: SlugCandidate[] = level6.map((d) => ({

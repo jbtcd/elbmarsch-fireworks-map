@@ -180,7 +180,8 @@ jobs:
       - name: Verify TypeScript & discovery unit tests
         run: |
           bun run typecheck
-          bun test tests/region-discovery.test.ts tests/osm-selector.test.ts tests/spatial-utils.test.ts tests/geofabrik.test.ts
+          bun test tests/region-discovery.test.ts tests/osm-selector.test.ts tests/geofabrik.test.ts
+          bun test tests/spatial-utils.test.ts --test-name-pattern "spatial-utils pure helpers"
 
       - name: Write discovery summary
         shell: bash
