@@ -9,7 +9,7 @@ import maplibregl, {
   type IControl,
   type LngLatBoundsLike,
 } from "maplibre-gl";
-import { Protocol } from "pmtiles";
+import { PMTiles, Protocol } from "pmtiles";
 import {
   type JSX,
   type Ref,
@@ -36,6 +36,7 @@ import {
 import { toAbsoluteBrowserUrl, withDataBaseUrl } from "@/config/site.config";
 import {
   type BoundingBox2D,
+  createOuterMaskFrame,
   createUserAccuracyCircle,
   expandBboxByKm,
   isCoordinateInsideAnyRegionBbox,
@@ -63,6 +64,7 @@ export interface FireworksMapProps {
 
 const ADMIN_SOURCE_ID = "admin-pmtiles-source";
 const ZONES_SOURCE_ID = "zones-pmtiles-source";
+const MASK_OUTER_SOURCE_ID = "mask-outer-source";
 
 const REGIONS_HIT_LAYER_ID = "regions-hit-layer";
 const ZONES_FILL_LAYER_ID = "zones-fill";
@@ -72,6 +74,7 @@ const DISTRICT_BORDERS_HALO_LAYER_ID = "district-borders-halo";
 const DISTRICT_BORDERS_LINE_LAYER_ID = "district-borders-line";
 const STATE_BORDERS_HALO_LAYER_ID = "state-borders-halo";
 const STATE_BORDERS_LINE_LAYER_ID = "state-borders-line";
+const MASK_OUTER_FILL_LAYER_ID = "mask-outer-fill";
 const MASK_FILL_LAYER_ID = "mask-fill";
 const BOUNDARY_HALO_LAYER_ID = "boundary-halo";
 const BOUNDARY_LINE_LAYER_ID = "boundary-line";
@@ -102,12 +105,13 @@ interface LocateNoticeState {
 let sharedPmTilesProtocol: Protocol | null = null;
 let protocolMountCount = 0;
 
-function retainPmTilesProtocol(): void {
+function retainPmTilesProtocol(): Protocol {
   if (!sharedPmTilesProtocol) {
     sharedPmTilesProtocol = new Protocol();
     maplibregl.addProtocol("pmtiles", sharedPmTilesProtocol.tile);
   }
   protocolMountCount += 1;
+  return sharedPmTilesProtocol;
 }
 
 function releasePmTilesProtocol(): void {
@@ -476,7 +480,7 @@ export function FireworksMap({
     }
 
     let isCancelled = false;
-    retainPmTilesProtocol();
+    const pmTilesProtocol = retainPmTilesProtocol();
 
     const map = new maplibregl.Map({
       container,
@@ -538,8 +542,22 @@ export function FireworksMap({
 
     mapInstanceRef.current = map;
 
-    // Fetch only compact metadata (`regions-index.json` ~3 KB gz + `meta.json` ~7 KB gz).
-    // All geometries stream natively on demand via PMTiles HTTP Range Requests.
+    const adminPmTilesUrl = toAbsoluteBrowserUrl(
+      withDataBaseUrl("admin.pmtiles"),
+    );
+    const zonesPmTilesUrl = toAbsoluteBrowserUrl(
+      withDataBaseUrl("zones.pmtiles"),
+    );
+
+    let adminArchive = pmTilesProtocol.get(adminPmTilesUrl);
+    if (!adminArchive) {
+      adminArchive = new PMTiles(adminPmTilesUrl);
+      pmTilesProtocol.add(adminArchive);
+    }
+
+    // Fetch only compact metadata (`regions-index.json` ~3 KB gz + `meta.json` ~7 KB gz)
+    // plus the tiny PMTiles header (reused by the registered Protocol instance) to align
+    // the outer world backdrop seamlessly with the `admin.pmtiles` `mask` layer bounds.
     const initialDataPromise = Promise.all([
       fetch(withDataBaseUrl("regions-index.json")).then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} regions-index.json`);
@@ -548,6 +566,7 @@ export function FireworksMap({
       fetch(withDataBaseUrl("meta.json"))
         .then((res) => (res.ok ? (res.json() as Promise<GeodataMeta>) : null))
         .catch(() => null),
+      adminArchive.getHeader().catch(() => null),
     ]);
 
     const styleLoadPromise = new Promise<void>((resolve) => {
@@ -559,7 +578,7 @@ export function FireworksMap({
     });
 
     Promise.all([initialDataPromise, styleLoadPromise])
-      .then(([[regionsIndex, metaData]]) => {
+      .then(([[regionsIndex, metaData, adminHeader]]) => {
         if (isCancelled) {
           return;
         }
@@ -588,13 +607,6 @@ export function FireworksMap({
           ],
         ];
         map.setMaxBounds(combinedMaxBounds);
-
-        const adminPmTilesUrl = toAbsoluteBrowserUrl(
-          withDataBaseUrl("admin.pmtiles"),
-        );
-        const zonesPmTilesUrl = toAbsoluteBrowserUrl(
-          withDataBaseUrl("zones.pmtiles"),
-        );
 
         map.addSource(ADMIN_SOURCE_ID, {
           type: "vector",
@@ -732,7 +744,56 @@ export function FireworksMap({
           },
         });
 
-        // Layer 4: Inverted backdrop mask outside coverage
+        // Layer 4a: Outer backdrop frame extending the mask beyond admin.pmtiles' ±2° box
+        const hasValidHeaderBounds =
+          adminHeader !== null &&
+          Number.isFinite(adminHeader.minLon) &&
+          Number.isFinite(adminHeader.minLat) &&
+          Number.isFinite(adminHeader.maxLon) &&
+          Number.isFinite(adminHeader.maxLat) &&
+          adminHeader.minLon < adminHeader.maxLon &&
+          adminHeader.minLat < adminHeader.maxLat;
+
+        const maskHoleBounds: BoundingBox2D = hasValidHeaderBounds
+          ? [
+              adminHeader.minLon,
+              adminHeader.minLat,
+              adminHeader.maxLon,
+              adminHeader.maxLat,
+            ]
+          : [
+              Math.max(-179.9, regionsIndex.bounds[0] - 2),
+              Math.max(-84.9, regionsIndex.bounds[1] - 2),
+              Math.min(179.9, regionsIndex.bounds[2] + 2),
+              Math.min(84.9, regionsIndex.bounds[3] + 2),
+            ];
+
+        const maskMaxZoom =
+          adminHeader !== null &&
+          Number.isFinite(adminHeader.maxZoom) &&
+          adminHeader.maxZoom >= 4
+            ? adminHeader.maxZoom
+            : 12;
+
+        map.addSource(MASK_OUTER_SOURCE_ID, {
+          type: "geojson",
+          data: createOuterMaskFrame(maskHoleBounds),
+          maxzoom: maskMaxZoom,
+          tolerance: 0,
+        });
+
+        map.addLayer({
+          id: MASK_OUTER_FILL_LAYER_ID,
+          type: "fill",
+          source: MASK_OUTER_SOURCE_ID,
+          paint: {
+            "fill-color": MAP_CONFIG.mask.fillColor,
+            "fill-opacity": MAP_CONFIG.mask.fillOpacity,
+            "fill-antialias": false,
+          },
+        });
+
+        // Layer 4b: Inverted backdrop mask outside coverage
         map.addLayer({
           id: MASK_FILL_LAYER_ID,
           type: "fill",
@@ -741,6 +802,7 @@ export function FireworksMap({
           paint: {
             "fill-color": MAP_CONFIG.mask.fillColor,
             "fill-opacity": MAP_CONFIG.mask.fillOpacity,
+            "fill-antialias": false,
           },
         });
 

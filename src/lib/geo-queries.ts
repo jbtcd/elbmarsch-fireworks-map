@@ -1,4 +1,4 @@
-import type { Feature, Polygon, Position } from "geojson";
+import type { Feature, FeatureCollection, Polygon, Position } from "geojson";
 import {
   DEFAULT_ZONE_CATEGORIES,
   type DistrictId,
@@ -130,6 +130,82 @@ export function createUserAccuracyCircle(
       type: "Polygon",
       coordinates: [ring],
     },
+  };
+}
+
+/**
+ * Builds a world-covering Web Mercator GeoJSON polygon with a rectangular hole
+ * matching the outer bounding box of the `admin.pmtiles` `mask` layer so that
+ * wide viewports and zoomed-out views stay seamlessly dimmed all the way to the
+ * viewport edges without bloating `admin.pmtiles` with global high-zoom tiles.
+ */
+export function createOuterMaskFrame(
+  innerMaskBounds: BoundingBox2D,
+): FeatureCollection<Polygon> {
+  const WORLD_MIN_LON = -180;
+  const WORLD_MAX_LON = 180;
+  const WORLD_MIN_LAT = -85;
+  const WORLD_MAX_LAT = 85;
+
+  const minLon = Math.max(
+    WORLD_MIN_LON,
+    Math.min(WORLD_MAX_LON, innerMaskBounds[0]),
+  );
+  const minLat = Math.max(
+    WORLD_MIN_LAT,
+    Math.min(WORLD_MAX_LAT, innerMaskBounds[1]),
+  );
+  const maxLon = Math.max(
+    WORLD_MIN_LON,
+    Math.min(WORLD_MAX_LON, innerMaskBounds[2]),
+  );
+  const maxLat = Math.max(
+    WORLD_MIN_LAT,
+    Math.min(WORLD_MAX_LAT, innerMaskBounds[3]),
+  );
+
+  if (
+    !(minLon < maxLon && minLat < maxLat) ||
+    (minLon <= WORLD_MIN_LON &&
+      maxLon >= WORLD_MAX_LON &&
+      minLat <= WORLD_MIN_LAT &&
+      maxLat >= WORLD_MAX_LAT)
+  ) {
+    return {
+      type: "FeatureCollection",
+      features: [],
+    };
+  }
+
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        properties: {},
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            // Outer ring (counter-clockwise, RFC 7946)
+            [
+              [WORLD_MIN_LON, WORLD_MIN_LAT],
+              [WORLD_MAX_LON, WORLD_MIN_LAT],
+              [WORLD_MAX_LON, WORLD_MAX_LAT],
+              [WORLD_MIN_LON, WORLD_MAX_LAT],
+              [WORLD_MIN_LON, WORLD_MIN_LAT],
+            ],
+            // Inner cutout matching admin.pmtiles mask bbox (clockwise hole)
+            [
+              [minLon, minLat],
+              [minLon, maxLat],
+              [maxLon, maxLat],
+              [maxLon, minLat],
+              [minLon, minLat],
+            ],
+          ],
+        },
+      },
+    ],
   };
 }
 
